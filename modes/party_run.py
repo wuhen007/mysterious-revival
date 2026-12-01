@@ -7,10 +7,12 @@ from collections.abc import Mapping
 from typing import Any
 from ..engine.battle import BattleEngine
 from ..engine.daily import consume as consume_action
+from ..engine.daily import pass_day, remaining as remaining_actions
 from ..engine.campaign import (difficulty_is_unlocked, encounter_refs_for_difficulty, extra_encounters_for_difficulty, settle_profile)
 from ..engine.ghost_control import capture_probability, resolve_owned_ghost_entry
 from ..engine.models import (ActionResult, ButtonSpec, GameResponse, Identity)
 from ..engine.party import (build_party_run_state, complete_exploration_action, current_explorer, eligible_settlement_profiles)
+from ..engine.recovery import apply_rest_recovery
 from ..engine.story import (apply_dialogue_choice, dialogue_view, missing_objectives, trigger_location_events)
 from ..storage.repository import GameRepository
 
@@ -37,7 +39,13 @@ class PartyRunService:
             if not domain or not difficulty_is_unlocked(profile['payload'], domain.data, difficulty):
                 return ActionResult(False, f'团队委托难度 `{difficulty}` 尚未解锁或内容不存在。')
             run = self.repository.create_run_in(connection, identity, profile['profile_id'], 'party', payload['domain_id'], payload['pack_id'], payload['pack_version'], 'lobby', {'difficulty': difficulty, 'selected_ghosts': {}})
-            return ActionResult(True, f'团队大厅已建立，邀请码 {run['invite_code']}。队员在本群发送 `/鬼域 加入 {run['invite_code']}`，每人准备后由队长开始。', {'run': run})
+            return ActionResult(
+                True,
+                f'团队大厅已建立，邀请码 {run["invite_code"]}。队员 1/4，准备 0/1。'
+                f'还需至少 1 名队员，在本群发送 `/鬼域 加入 {run["invite_code"]}`；'
+                '达到 2 人后全员准备，再由队长开始。',
+                {'run': run},
+            )
 
         return self.repository.perform_action(identity, action_id, 'create_party', create_in)
 
@@ -72,7 +80,18 @@ class PartyRunService:
             connection.execute("INSERT INTO run_members(run_id, profile_id, adapter_id, user_id, role, is_ready, is_active, joined_at) VALUES (?, ?, ?, ?, 'member', 0, 1, strftime('%s','now'))", (run['run_id'], profile['profile_id'], identity.adapter_id, identity.user_id))
             connection.execute("UPDATE runs SET version = version + 1, updated_at = strftime('%s','now') WHERE run_id = ?", (run['run_id'],))
             snapshot = self.repository.run_snapshot_in(connection, run['run_id'])
-            return ActionResult(True, f'已加入团队（{snapshot['member_count']}/4）。准备后发送 `/鬼域 准备`。', {'run': snapshot})
+            missing = max(0, 2 - int(snapshot['member_count']))
+            next_step = (
+                f'还需 {missing} 名队员才能开局。'
+                if missing
+                else '队伍达到开局人数，所有队员发送 `/鬼域 准备` 后由队长开始。'
+            )
+            return ActionResult(
+                True,
+                f'已加入团队（{snapshot["member_count"]}/4），准备 {snapshot["ready_count"]}/{snapshot["member_count"]}。'
+                f'{next_step}',
+                {'run': snapshot},
+            )
 
         return self.repository.perform_action(identity, action_id, 'join_party', join_in)
 
@@ -93,7 +112,18 @@ class PartyRunService:
             connection.execute('UPDATE run_members SET is_ready = 1 WHERE run_id = ? AND adapter_id = ? AND user_id = ? AND is_active = 1', (run['run_id'], identity.adapter_id, identity.user_id))
             connection.execute("UPDATE runs SET version = version + 1, updated_at = strftime('%s','now') WHERE run_id = ?", (run['run_id'],))
             snapshot = self.repository.run_snapshot_in(connection, run['run_id'])
-            return ActionResult(True, f'已准备（{snapshot['ready_count']}/{snapshot['member_count']}）。队长在全员准备后发送 `/鬼域 开始任务`。', {'run': snapshot})
+            missing = max(0, 2 - int(snapshot['member_count']))
+            if missing:
+                next_step = f'还需 {missing} 名队员加入后才能开始。'
+            elif snapshot['ready_count'] == snapshot['member_count']:
+                next_step = '全员已准备，队长现在可以发送 `/鬼域 开始任务`。'
+            else:
+                next_step = '等待其他队员发送 `/鬼域 准备`。'
+            return ActionResult(
+                True,
+                f'已准备（{snapshot["ready_count"]}/{snapshot["member_count"]}）。{next_step}',
+                {'run': snapshot},
+            )
 
         return self.repository.perform_action(identity, action_id, 'ready_party', ready_in)
 
@@ -115,9 +145,18 @@ class PartyRunService:
             if not profile or run['leader_profile_id'] != profile['profile_id']:
                 return ActionResult(False, '只有队长可以开始团队副本。')
             if not 2 <= run['member_count'] <= 4:
-                return ActionResult(False, '团队需要 2–4 名队员才能开始。')
+                missing = max(0, 2 - int(run['member_count']))
+                return ActionResult(
+                    False,
+                    f'当前 {run["member_count"]}/4 人，至少需要 2 人。'
+                    f'还需 {missing} 人加入，邀请码 {run["invite_code"]}。',
+                )
             if run['ready_count'] != run['member_count']:
-                return ActionResult(False, '请等待所有队员准备后再开始。')
+                return ActionResult(
+                    False,
+                    f'当前准备 {run["ready_count"]}/{run["member_count"]}。'
+                    '请等待所有队员发送 `/鬼域 准备` 后再开始。',
+                )
             rows = connection.execute('SELECT p.* FROM run_members m JOIN profiles p ON p.profile_id = m.profile_id WHERE m.run_id = ? AND m.is_active = 1 ORDER BY m.joined_at, m.user_id', (run['run_id'],)).fetchall()
             profiles = []
             for row in rows:
@@ -136,8 +175,17 @@ class PartyRunService:
                 state = build_party_run_state(profiles, domain.data, self.registry, run['leader_profile_id'], selections, difficulty)
             except (KeyError, TypeError, ValueError) as error:
                 return ActionResult(False, f'团队副本无法启动：{error}')
+            first_node_id = str(state['route']['node_ids'][state['route']['node_index']])
+            story_text = '\n'.join(
+                trigger_location_events(
+                    self._stories(run), state, str(run['leader_profile_id']), first_node_id
+                )
+            )
             self.repository.save_run_state_in(connection, run['run_id'], run['version'], state, 'active')
-            return ActionResult(True, '队员名单已锁定，团队副本启动。共享地点与敌鬼状态，个人 HP、SAN、补给和驭鬼归各自队员。', {'run_id': run['run_id']})
+            message = '队员名单已锁定，团队副本启动。共享地点与敌鬼状态，个人 HP、SAN、补给和驭鬼归各自队员。'
+            if story_text:
+                message = f'{message}\n{story_text}'
+            return ActionResult(True, message, {'run_id': run['run_id']})
 
         return self.repository.perform_action(identity, action_id, 'start_party', start_in)
 
@@ -333,6 +381,26 @@ class PartyRunService:
         if not any((member['profile_id'] == profile['profile_id'] and member['is_active'] for member in run['members'])):
             return ActionResult(False, '你不是当前团队副本的有效成员。')
         state = run['state']
+        action = dict(payload.get('action', {}))
+        kind = action.get('type')
+        if kind == 'rest':
+            player = state.get('players', {}).get(profile['profile_id'])
+            if not player:
+                return ActionResult(False, '你的个人战斗状态不在当前团队 Run 中。')
+            if not player.get('alive', int(player.get('hp', 0)) > 0) or int(player.get('hp', 0)) <= 0:
+                return ActionResult(False, '你已死亡，不能发起团队休息。')
+            result = self._rest_team_day(connection, run, state)
+            if not result.ok:
+                return result
+            terminal = str(result.payload.get('terminal', '')) or None
+            if terminal:
+                settlements = self._settle_party(connection, run, state, terminal)
+                message = result.message + self._party_recap(run, state, terminal, settlements)
+            else:
+                self.repository.save_run_state_in(connection, run['run_id'], run['version'], state)
+                message = result.message
+            return ActionResult(True, message, {'run_id': run['run_id'], 'terminal': terminal or ''})
+
         campaign_payload = dict(profile['payload'])
         owned_units = [unit for unit in state.get('ghost_units', []) if unit.get('side') == 'friendly' if unit.get('owner_profile_id') == profile['profile_id'] if not unit.get('rebelled')]
         all_deadlocked = bool(owned_units) and all((unit.get('deadlocked') for unit in owned_units))
@@ -345,8 +413,6 @@ class PartyRunService:
             return ActionResult(False, '你的个人战斗状态不在当前团队 Run 中。')
         if not player.get('alive', int(player.get('hp', 0)) > 0) or int(player.get('hp', 0)) <= 0:
             return ActionResult(False, '你已死亡，不能继续操作；队伍中的其他成员仍可继续。')
-        action = dict(payload.get('action', {}))
-        kind = action.get('type')
         terminal = None
         if kind == 'retreat':
             if state.get('phase') == 'battle' and str(state.get('battle', {}).get('current_actor_id', '')).startswith('player:'):
@@ -409,10 +475,135 @@ class PartyRunService:
                 return ActionResult(False, message)
             complete_exploration_action(state, profile['profile_id'])
         if terminal:
-            self._settle_party(connection, run, state, terminal)
+            settlements = self._settle_party(connection, run, state, terminal)
+            message += self._party_recap(run, state, terminal, settlements)
         else:
             self.repository.save_run_state_in(connection, run['run_id'], run['version'], state)
         return ActionResult(True, message, {'run_id': run['run_id'], 'terminal': terminal or ''})
+
+    def _rest_team_day(
+        self,
+        connection: sqlite3.Connection,
+        run: dict[str, Any],
+        state: dict[str, Any],
+    ) -> ActionResult:
+        rows = connection.execute(
+            'SELECT p.* FROM run_members m JOIN profiles p ON p.profile_id = m.profile_id '
+            'WHERE m.run_id = ? AND m.is_active = 1',
+            (run['run_id'],),
+        ).fetchall()
+        members = [self.repository._profile_dict(row) for row in rows]
+        living_members = []
+        for member in members:
+            profile_id = str(member['profile_id'])
+            player = state.get('players', {}).get(profile_id, {})
+            if not player.get('alive', int(player.get('hp', 0)) > 0) or int(player.get('hp', 0)) <= 0:
+                continue
+            owned_units = [
+                unit
+                for unit in state.get('ghost_units', [])
+                if unit.get('side') == 'friendly'
+                and unit.get('owner_profile_id') == profile_id
+                and not unit.get('rebelled')
+            ]
+            all_deadlocked = bool(owned_units) and all(unit.get('deadlocked') for unit in owned_units)
+            left = remaining_actions(member['payload'], len(owned_units), all_deadlocked)
+            if left > 0:
+                return ActionResult(False, '队伍中仍有存活队员未用完今日行动；全队行动用尽后，任一存活队员都可发起休息。')
+            living_members.append(member)
+
+        if not living_members:
+            return ActionResult(False, '没有存活队员可以休息。')
+
+        state['days_rested'] = int(state.get('days_rested', 0)) + 1
+        recovery_messages = []
+        collapsed = False
+        for member in members:
+            profile_id = str(member['profile_id'])
+            member_payload = dict(member['payload'])
+            pass_day(member_payload)
+            messages, member_collapsed = apply_rest_recovery(state, profile_id)
+            recovery_messages.extend(messages)
+            collapsed = collapsed or member_collapsed
+            self.repository.save_profile_payload_in(connection, profile_id, member_payload)
+
+        recovery_text = '；'.join(recovery_messages) if recovery_messages else '没有可增加复苏值的未死机驭鬼'
+        message = f'全队休息了一天。{recovery_text}。每名队员剩余寿命减少 1 天，今日行动已重置。'
+        if collapsed:
+            message += '厉鬼复苏失控，团队副本结束。'
+        return ActionResult(True, message, {'terminal': 'defeat' if collapsed else ''})
+
+    def _party_recap(
+        self,
+        run: Mapping[str, Any],
+        state: Mapping[str, Any],
+        outcome: str,
+        settlements: Mapping[str, Mapping[str, Any]],
+    ) -> str:
+        domain = self.registry.get(
+            'domains', str(run['domain_id']), str(run['pack_id']), str(run['pack_version'])
+        )
+        if not domain:
+            return ''
+        difficulty = str(state.get('difficulty', 'normal'))
+        minimum_actions = int(
+            domain.data.get('difficulty_levels', {}).get(difficulty, {}).get('minimum_party_actions', 2)
+        )
+        qualified = set(eligible_settlement_profiles(state, minimum_actions=minimum_actions))
+        route = state.get('route', {})
+        visited_ids = set(route.get('node_ids', [])[: int(route.get('node_index', 0)) + 1])
+        locations = [
+            str(node.get('name', node.get('id', '')))
+            for node in domain.data.get('nodes', [])
+            if str(node.get('id', '')) in visited_ids
+        ]
+        result = {
+            'completed': '成功撤离',
+            'retreated': '主动撤退',
+            'defeat': '全队失利',
+            'abandoned': '副本放弃',
+        }.get(outcome, outcome)
+        lines = [
+            '\n团队本局回顾',
+            f'结果：{result} · {difficulty}难度 · 过日 {int(state.get("days_rested", 0))} 天',
+            f'路线：{" → ".join(locations) or "尚无地点记录"}',
+            '队员：',
+        ]
+        for profile_id, player in state.get('players', {}).items():
+            name = str(player.get('user_id', profile_id))
+            eligible = '符合个人结算资格' if profile_id in qualified else f'行动不足 {minimum_actions} 次，未达个人结算资格'
+            settlement = settlements.get(profile_id, {})
+            lines.append(
+                f'· {name}：行动 {int(player.get("actions_taken", 0))} 次，'
+                f'HP {int(player.get("hp", 0))}/{int(player.get("max_hp", 0))}，'
+                f'SAN {int(player.get("san", 0))}/{int(player.get("max_san", 0))}，{eligible}'
+            )
+            captures = settlement.get('captures', [])
+            rewards = settlement.get('rewards', [])
+            details = []
+            if captures:
+                capture_names = []
+                for ghost_id in captures:
+                    entry = self.registry.get(
+                        'ghosts', str(ghost_id), str(run['pack_id']), str(run['pack_version'])
+                    )
+                    capture_names.append(
+                        str(entry.data.get('name', ghost_id)) if entry else str(ghost_id)
+                    )
+                details.append(f'捕获 {"、".join(capture_names)}')
+            if rewards:
+                details.append(
+                    '奖励 ' + '、'.join(
+                        f'{("魂晶" if item.get("resource") == "soul_shards" else item.get("resource", "奖励"))} '
+                        f'+{int(item.get("amount", 0))}'
+                        for item in rewards
+                    )
+                )
+            if settlement.get('unlocked_domains'):
+                details.append('解锁章节 ' + '、'.join(str(item) for item in settlement['unlocked_domains']))
+            if details:
+                lines.append(f'  {"；".join(details)}')
+        return '\n' + '\n'.join(lines)
 
     def _forward(self, state: dict[str, Any], run: dict[str, Any], explorer_id: str) -> tuple[bool, str]:
         if state.get('phase') != 'explore':
@@ -496,7 +687,13 @@ class PartyRunService:
         buttons = tuple((self._action_button(identity, run, {'type': 'story_choice', 'character_id': character.data['id'], 'choice_id': choice['id']}, str(choice['label'])) for choice in choices[:5]))
         return GameResponse(text, buttons)
 
-    def _settle_party(self, connection: sqlite3.Connection, run: dict[str, Any], state: dict[str, Any], outcome: str) -> None:
+    def _settle_party(
+        self,
+        connection: sqlite3.Connection,
+        run: dict[str, Any],
+        state: dict[str, Any],
+        outcome: str,
+    ) -> dict[str, dict[str, Any]]:
         settlement_id = run['run_id']
         state['settlement_id'] = settlement_id
         domain = self.registry.get('domains', run['domain_id'], run['pack_id'], run['pack_version'])
@@ -506,12 +703,22 @@ class PartyRunService:
         minimum_actions = int(domain.data.get('difficulty_levels', {}).get(difficulty, {}).get('minimum_party_actions', 2))
         qualified = set(eligible_settlement_profiles(state, minimum_actions=minimum_actions))
         rows = connection.execute('SELECT p.* FROM run_members m JOIN profiles p ON p.profile_id = m.profile_id WHERE m.run_id = ?', (run['run_id'],)).fetchall()
+        settlements: dict[str, dict[str, Any]] = {}
         for row in rows:
             profile_payload = json.loads(row['payload_json'])
-            settle_profile(profile_payload, state, row['profile_id'], domain.data, outcome, settlement_id, row['profile_id'] in qualified)
+            settlements[str(row['profile_id'])] = settle_profile(
+                profile_payload,
+                state,
+                row['profile_id'],
+                domain.data,
+                outcome,
+                settlement_id,
+                row['profile_id'] in qualified,
+            )
             self.repository.save_profile_payload_in(connection, row['profile_id'], profile_payload)
         self.repository.save_run_state_in(connection, run['run_id'], run['version'], state, 'ended')
         connection.execute('UPDATE run_members SET is_active = 0 WHERE run_id = ?', (run['run_id'],))
+        return settlements
 
     @staticmethod
     def _member_name(state: Mapping[str, Any], profile_id: str | None) -> str:

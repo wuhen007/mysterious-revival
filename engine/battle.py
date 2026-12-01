@@ -5,10 +5,10 @@ from collections.abc import Mapping, MutableMapping, Sequence
 from typing import Any
 
 from .content_contracts import (
+    SUPPORTED_BEHAVIOR_TARGET_STRATEGIES,
     SUPPORTED_GHOST_BEHAVIOR_KINDS,
     SUPPORTED_GHOST_SKILL_TYPES,
     SUPPORTED_ITEM_EFFECT_TYPES,
-    SUPPORTED_BEHAVIOR_TARGET_STRATEGIES,
 )
 from .ghost_control import (
     MAX_GHOST_SLOTS,
@@ -16,8 +16,8 @@ from .ghost_control import (
     capture_probability,
     command_refused,
 )
-from .recovery import recovery_cost
 from .randomness import draw_float
+from .recovery import recovery_cost
 from .rules import observe, reveal_from_counteraction
 
 SOLO_ENEMY_HP_SCALE = 0.35
@@ -320,7 +320,11 @@ class BattleEngine:
             for effect in effects
         ):
             return False, "道具包含尚未支持的效果；未消耗行动或道具。"
-        if any(e.get("type") == "capture_bonus" for e in effects):
+        can_pin = any(
+            effect.get("type") == "apply_status" and effect.get("status") == "sealed"
+            for effect in effects
+        )
+        if any(e.get("type") == "capture_bonus" for e in effects) and not can_pin:
             return False, "封印道具请用 `/鬼域 捕获 <目标> <道具>`。"
         target_id = str(action.get("target_id", "player"))
         target = player if target_id in {"", "player"} else self._unit(state, target_id)
@@ -339,7 +343,9 @@ class BattleEngine:
         for effect in effects:
             kind = effect.get("type")
             amount = float(effect.get("amount", 0))
-            if kind == "heal":
+            if kind == "capture_bonus":
+                continue
+            elif kind == "heal":
                 target["hp"] = min(int(target.get("max_hp", target.get("hp", 0))), int(target.get("hp", 0)) + int(amount))
                 lines.append(f"恢复 {int(amount)} HP")
             elif kind == "san_change":
@@ -472,6 +478,7 @@ class BattleEngine:
             sealed_turns = int(unit.get("status", {}).get("sealed", 0))
             if unit.get("side") == "enemy" and sealed_turns > 0:
                 lines.append(f"{unit['name']} 被黄金制品封印，无法行动。")
+                unit.get("status", {}).pop("sealed", None)
                 self._tick_status(unit)
                 battle["cursor"] += 1
                 continue
@@ -506,6 +513,10 @@ class BattleEngine:
             status["stunned_actions"] -= 1
             self._tick_status(attacker)
             return [f"{attacker['name']} 受到影响，停顿了一次行动。"]
+        if int(status.get("interfere", 0)) > 0:
+            status.pop("interfere", None)
+            self._tick_status(attacker)
+            return [f"{attacker['name']} 被铜钱干扰，停顿了一次行动。"]
         lines: list[str] = []
         multiplier = float(behavior.get("attack_multiplier", 1.0))
         if behavior.get("kind") == "knock_counter":
@@ -531,13 +542,30 @@ class BattleEngine:
         if target is None:
             self._tick_status(attacker)
             return lines + [f"{attacker['name']} 找不到攻击目标。"]
+        target_status = target.setdefault("status", {})
+        if int(target_status.get("immune", 0)) > 0 and behavior.get("supernatural", True):
+            immune_turns = int(target_status["immune"]) - 1
+            if immune_turns > 0:
+                target_status["immune"] = immune_turns
+            else:
+                target_status.pop("immune", None)
+            self._tick_status(attacker)
+            protected_name = "你" if target_type == "player" else str(target.get("name", "队员"))
+            return lines + [f"{protected_name}身上的防护挡下了{attacker['name']}的灵异袭击。"]
+        if int(target_status.get("substitute", 0)) > 0:
+            target_status.pop("substitute", None)
+            self._tick_status(attacker)
+            protected_name = "你" if target_type == "player" else str(target.get("name", "队员"))
+            return lines + [f"{attacker['name']} 的袭击被替死娃娃引开，{protected_name}避过一击。"]
         discovery_owner = target_profile_id or leader_profile_id
-        if behavior.get("kind") == "infection_hunter":
-            distance = state["shared"].get("environment", {}).get("distance", "close")
-            if distance != behavior.get("required_distance", "close"):
-                self._discover_counteraction(state, discovery_owner, "set_distance_far")
-                self._tick_status(attacker)
+        required_distance = behavior.get("required_distance")
+        distance = state["shared"].get("environment", {}).get("distance", "close")
+        if isinstance(required_distance, str) and distance != required_distance:
+            self._discover_counteraction(state, discovery_owner, "set_distance_far")
+            self._tick_status(attacker)
+            if behavior.get("kind") == "infection_hunter":
                 return lines + [f"你们处于{distance}距离，{attacker['name']} 的感染袭击落空。"]
+            return lines + [f"你们处于{distance}距离，{attacker['name']} 无法接近并攻击。"]
 
         defense = int(target.get("defense", 0)) if target_type == "ghost" else 0
         vulnerability = ghost_damage_multiplier(target, behavior) if target_type == "ghost" else 1.0
@@ -600,7 +628,7 @@ class BattleEngine:
     def _finish_round(self, state: dict[str, Any], _leader_profile_id: str) -> None:
         for target in [*state.get("players", {}).values(), *self._units(state)]:
             status = target.get("status", {})
-            for status_name in ("sealed", "sheltered"):
+            for status_name in ("sheltered",):
                 if int(status.get(status_name, 0)) > 0:
                     status[status_name] -= 1
                     if status[status_name] <= 0:
@@ -631,15 +659,31 @@ class BattleEngine:
         enemy_text = "；".join(f"{u['name']} {u['hp']}/{u['max_hp']} HP" for u in enemies) or "无"
         clues: list[str] = []
         for enemy in enemies:
-            for rule in self._ghost_data(state, enemy).get("rules", []):
+            ghost_data = self._ghost_data(state, enemy)
+            behavior = ghost_data.get("behavior", {})
+            if behavior.get("kind") == "knock_counter":
+                counter_name = str(behavior.get("counter_name", "knocks"))
+                count = int(enemy.get("counters", {}).get(counter_name, 0))
+                threshold = max(1, int(behavior.get("knocks_before_attack", 3)))
+                clues.append(
+                    f"敲门进度：{count}/{threshold}；累计到 {threshold} 次触发强攻，"
+                    "造成伤害可打断并清零。"
+                )
+            for rule in ghost_data.get("rules", []):
                 evidence = state["shared"].get("rule_evidence", {}).get(f"{enemy['unit_id']}:{rule['id']}", {})
+                description = str(rule["description"])
+                if behavior.get("kind") == "knock_counter" and threshold != 3:
+                    description = description.replace("第三次", f"第{threshold}次").replace("三次", f"{threshold}次")
                 if evidence.get("discovered") or rule["id"] in player.get("discovered_rules", []):
-                    clues.append(f"已知规律：{rule['description']}")
+                    clues.append(f"已知规律：{description}")
                 else:
                     clue_index = int(evidence.get("clue_index", 0))
                     clue_list = rule.get("clues", [])
                     if clue_index < len(clue_list):
-                        clues.append(f"待调查线索：{clue_list[clue_index]}")
+                        clue = str(clue_list[clue_index])
+                        if behavior.get("kind") == "knock_counter" and threshold != 3:
+                            clue = clue.replace("第三次", f"第{threshold}次").replace("三次", f"{threshold}次")
+                        clues.append(f"待调查线索：{clue}")
         clue_text = "\n".join(clues) if clues else "尚无规律线索。"
         recovery_text = "已死机" if actor.get("deadlocked") else f"{int(actor.get('recovery', 0))}/100"
         return f"轮到【{actor['name']}】（忠诚度 {actor.get('loyalty', 0):.0f}，复苏 {recovery_text}）。你 HP {player['hp']}/{player['max_hp']}、SAN {player['san']}/{player['max_san']}；敌方：{enemy_text}。\n{clue_text}\n可攻击、使用技能、观察、用道具、捕获、护主或跳过；复苏 ≥70 可尝试 `/鬼域 死机 <鬼名>`。"
@@ -738,7 +782,12 @@ class BattleEngine:
             entry = self.registry.get("items", item_id, state["pack_id"], state["pack_version"])
             if not entry:
                 return "道具内容不存在。"
-            if any(e.get("type") == "capture_bonus" for e in entry.data.get("effects", [])):
+            item_effects = entry.data.get("effects", [])
+            can_pin = any(
+                effect.get("type") == "apply_status" and effect.get("status") == "sealed"
+                for effect in item_effects
+            )
+            if any(e.get("type") == "capture_bonus" for e in item_effects) and not can_pin:
                 return "封印道具请用 `/鬼域 捕获 <目标> <道具>`。"
             target_id = str(action.get("target_id", "player"))
             target = player if target_id in {"", "player"} else self._unit(state, target_id)
@@ -747,6 +796,8 @@ class BattleEngine:
             required = "player" if target is player else ("controlled_ghost" if target.get("side") == "friendly" else "ghost")
             if required not in entry.data.get("target_types", []):
                 return "该道具不能用于这个目标。"
+            if can_pin and target.get("side") != "enemy":
+                return "棺材钉必须指定仍在战斗中的敌鬼。"
             if any(
                 not isinstance(effect.get("type"), str)
                 or effect.get("type") not in SUPPORTED_ITEM_EFFECT_TYPES

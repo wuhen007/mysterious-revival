@@ -36,7 +36,8 @@
       "discovery_san_cost": 5,
       "counter_method": "鬼烛烛光范围内可暂时不被袭击；棺材钉可将其钉住。",
       "counteractions": [
-        "damage_resets_counter"
+        "damage_resets_counter",
+        "golden_seal"
       ],
       "story_flag_on_counteraction": "hungry_countered"
     }

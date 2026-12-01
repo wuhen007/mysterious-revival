@@ -2,8 +2,11 @@
   "id": "coffin_nail",
   "schema_version": 1,
   "name": "棺材钉",
-  "description": "强力封印工具，提高 35% 捕获成功率。",
+  "description": "可将鬼钉住一回合；用于捕获时提高成功率。",
   "target_types": ["ghost"],
   "uses": 1,
-  "effects": [{"type": "capture_bonus", "amount": 0.35}]
+  "effects": [
+    {"type": "apply_status", "status": "sealed", "turns": 1},
+    {"type": "capture_bonus", "amount": 0.35}
+  ]
 }

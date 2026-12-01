@@ -244,6 +244,10 @@ class Main(Star):
     async def status(self, event: AstrMessageEvent):
         yield self._respond(event, '状态')
 
+    @ghost_domain.command('休息')
+    async def rest(self, event: AstrMessageEvent):
+        yield self._respond(event, '休息')
+
     @ghost_domain.command('编队')
     async def formation(self, event: AstrMessageEvent, operation: str='', ghost_id: str=''):
         argument = ' '.join(part for part in (operation, ghost_id) if part)
@@ -270,8 +274,9 @@ class Main(Star):
         yield self._respond(event, '离队')
 
     @ghost_domain.command('放弃')
-    async def abandon(self, event: AstrMessageEvent):
-        yield self._respond(event, '放弃')
+    async def abandon(self, event: AstrMessageEvent, confirmation: str='', invite_code: str=''):
+        argument = ' '.join(part for part in (confirmation, invite_code) if part)
+        yield self._respond(event, '放弃', argument)
 
     @ghost_domain.command('前进')
     async def advance(self, event: AstrMessageEvent):

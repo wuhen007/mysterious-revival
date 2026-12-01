@@ -7,8 +7,9 @@ from collections.abc import Mapping
 from typing import Any
 from ..engine.battle import BattleEngine
 from ..engine.daily import consume as consume_action
+from ..engine.daily import pass_day, remaining as remaining_actions, status_line as daily_status_line
 from ..engine.randomness import draw_float
-from ..engine.recovery import (apply_deadlock, conflict_strength, deadlock_blockers, deadlock_chance, essence_of, mark_deadlock_failure)
+from ..engine.recovery import (apply_deadlock, apply_rest_recovery, conflict_strength, deadlock_blockers, deadlock_chance, essence_of, mark_deadlock_failure)
 from ..engine.campaign import (difficulty_is_unlocked, encounter_refs_for_difficulty, extra_encounters_for_difficulty, settle_profile)
 from ..engine.ghost_control import (build_solo_run_state, capture_probability, recruit_once, resolve_owned_ghost_entry)
 from ..engine.models import (ActionResult, ButtonSpec, GameResponse, Identity)
@@ -97,10 +98,25 @@ class SoloRunService:
                 state = build_solo_run_state(run_profile, domain_entry.data, self.registry, difficulty)
             except (KeyError, TypeError, ValueError) as error:
                 return ActionResult(False, f'无法建立副本：{error}')
+            first_node = domain_entry.data['nodes'][0]
+            story_text = '\n'.join(
+                trigger_location_events(
+                    self._stories({'pack_id': pack_id, 'pack_version': version}),
+                    state,
+                    str(profile['profile_id']),
+                    str(first_node['id']),
+                )
+            )
             self.repository.save_profile_payload_in(connection, profile['profile_id'], profile_payload)
             run = self.repository.create_run_in(connection, identity, profile['profile_id'], 'solo', payload['domain_id'], pack_id, version, 'active', state)
             domain_name = str(domain_entry.data.get('name', payload['domain_id']))
-            return ActionResult(True, f'{domain_name}单人副本已建立（编号 {run['invite_code']}）。', {'run_id': run['run_id']})
+            message = (
+                f'{domain_name}单人副本已建立（编号 {run['invite_code']}）。\n'
+                f'{daily_status_line(profile_payload, len(profile_payload.get("owned_ghost_ids", [])))}'
+            )
+            if story_text:
+                message = f'{message}\n{story_text}'
+            return ActionResult(True, message, {'run_id': run['run_id']})
 
         return self.repository.perform_action(identity, action_id, 'select_solo', create_in)
 
@@ -142,40 +158,56 @@ class SoloRunService:
         campaign_payload = dict(profile['payload'])
         owned_units = [unit for unit in state.get('ghost_units', []) if unit.get('side') == 'friendly' if unit.get('owner_profile_id') == profile['profile_id'] if not unit.get('rebelled')]
         all_deadlocked = bool(owned_units) and all((unit.get('deadlocked') for unit in owned_units))
-        allowed, daily_message = consume_action(campaign_payload, len(owned_units), all_deadlocked)
-        if not allowed:
-            return ActionResult(False, daily_message)
         action = self._resolve_action(state, profile['profile_id'], dict(payload.get('action', {})))
         kind = action.get('type')
-        if kind == 'deadlock':
-            ok, message = self._deadlock(state, run, profile['profile_id'], str(action.get('target', '')))
-            terminal = None
-        elif kind == 'forward':
-            ok, message = self._forward(state, run)
-            terminal = None
-        elif kind == 'extract':
-            ok, message, terminal = self._extract(state, profile['profile_id'])
-        elif kind == 'investigate' and state.get('phase') in {'explore', 'extraction'}:
-            ok, message = self._investigate(state)
-            terminal = None
-            if ok:
-                self._count_solo_action(state, profile['profile_id'])
-        elif kind == 'story_choice' and state.get('phase') == 'explore':
-            character = self.registry.get('characters', str(action.get('character_id', '')), run['pack_id'], run['pack_version'])
-            if not character:
-                return ActionResult(False, '剧情人物不存在于本局固定内容版本。')
-            location = self._current_location(state)
-            if character.data.get('location_ref') != location:
-                return ActionResult(False, '该人物当前不在此地点。')
-            ok, message = apply_dialogue_choice(character.data, state, profile['profile_id'], str(action.get('choice_id', '')))
-            terminal = None
-            if ok:
-                self._count_solo_action(state, profile['profile_id'])
-        elif kind == 'retreat' and state.get('phase') != 'battle':
-            state['phase'] = 'retreated'
-            ok, message, terminal = True, '你选择从当前地点撤离；成功撤离会保留本局捕获。', 'ended'
+        if kind == 'rest':
+            player = state.get('players', {}).get(profile['profile_id'], {})
+            if not player.get('alive', int(player.get('hp', 0)) > 0) or int(player.get('hp', 0)) <= 0:
+                return ActionResult(False, '你已死亡，无法休息。')
+            left = remaining_actions(campaign_payload, len(owned_units), all_deadlocked)
+            if left > 0:
+                return ActionResult(False, f'今日还剩 {left} 次行动，行动用尽后才能休息过日。')
+            game_date = pass_day(campaign_payload)
+            state['days_rested'] = int(state.get('days_rested', 0)) + 1
+            recovery_messages, collapsed = apply_rest_recovery(state, profile['profile_id'])
+            recovery_text = '；'.join(recovery_messages) if recovery_messages else '没有可增加复苏值的未死机驭鬼'
+            message = f'你休息了一天，游戏日期推进到 {game_date}。{recovery_text}。剩余寿命减少 1 天，今日行动已重置。'
+            if collapsed:
+                message += '厉鬼复苏失控，本局结束。'
+            ok, terminal = True, None
         else:
-            ok, message, terminal = self.engine.act(state, profile['profile_id'], action)
+            allowed, daily_message = consume_action(campaign_payload, len(owned_units), all_deadlocked)
+            if not allowed:
+                return ActionResult(False, daily_message)
+            if kind == 'deadlock':
+                ok, message = self._deadlock(state, run, profile['profile_id'], str(action.get('target', '')))
+                terminal = None
+            elif kind == 'forward':
+                ok, message = self._forward(state, run)
+                terminal = None
+            elif kind == 'extract':
+                ok, message, terminal = self._extract(state, profile['profile_id'])
+            elif kind == 'investigate' and state.get('phase') in {'explore', 'extraction'}:
+                ok, message = self._investigate(state)
+                terminal = None
+                if ok:
+                    self._count_solo_action(state, profile['profile_id'])
+            elif kind == 'story_choice' and state.get('phase') == 'explore':
+                character = self.registry.get('characters', str(action.get('character_id', '')), run['pack_id'], run['pack_version'])
+                if not character:
+                    return ActionResult(False, '剧情人物不存在于本局固定内容版本。')
+                location = self._current_location(state)
+                if character.data.get('location_ref') != location:
+                    return ActionResult(False, '该人物当前不在此地点。')
+                ok, message = apply_dialogue_choice(character.data, state, profile['profile_id'], str(action.get('choice_id', '')))
+                terminal = None
+                if ok:
+                    self._count_solo_action(state, profile['profile_id'])
+            elif kind == 'retreat' and state.get('phase') != 'battle':
+                state['phase'] = 'retreated'
+                ok, message, terminal = True, '你选择从当前地点撤离；成功撤离会保留本局捕获。', 'ended'
+            else:
+                ok, message, terminal = self.engine.act(state, profile['profile_id'], action)
         if not ok:
             return ActionResult(False, message)
         profile_payload = campaign_payload
@@ -184,7 +216,7 @@ class SoloRunService:
             domain = self.registry.get('domains', run['domain_id'], run['pack_id'], run['pack_version'])
             if domain:
                 settlement = settle_profile(profile_payload, state, profile['profile_id'], domain.data, outcome, run['run_id'], True)
-                message += self._progress_text(settlement)
+                message += self._progress_text(settlement, state, profile['profile_id'], domain.data)
         else:
             player_state = state.get('players', {}).get(profile['profile_id'], {})
             journal = profile_payload.setdefault('discovered_rules', [])
@@ -394,10 +426,25 @@ class SoloRunService:
             return GameResponse(f'请回副本发起群继续：群号 {run['group_id']}。')
         if run['state'].get('phase') != 'explore':
             return GameResponse('只有探索阶段可以与剧情人物交谈。')
+        current_location = self._current_location(run['state'])
         character = self.registry.find_entry('characters', character_name, run['pack_id'], run['pack_version'])
+        if character is None:
+            needle = character_name.strip().casefold()
+            matches = [
+                entry
+                for entry in self.registry.list_entries('characters', run['pack_id'], run['pack_version'])
+                if entry.data.get('location_ref') == current_location
+                and needle
+                and (
+                    needle in str(entry.data.get('id', '')).casefold()
+                    or needle in str(entry.data.get('name', '')).casefold()
+                )
+            ]
+            if len(matches) == 1:
+                character = matches[0]
         if not character:
             return GameResponse('当前地点没有这个剧情人物。')
-        text, choices = dialogue_view(character.data, run['state'], profile['profile_id'], self._current_location(run['state']))
+        text, choices = dialogue_view(character.data, run['state'], profile['profile_id'], current_location)
         buttons = tuple((self._action_button(identity, run, {'type': 'story_choice', 'character_id': character.data['id'], 'choice_id': choice['id']}, str(choice['label'])) for choice in choices[:5]))
         return GameResponse(text, buttons)
 
@@ -497,10 +544,48 @@ class SoloRunService:
             return f'/鬼域 捕获 {unit_name(action.get('target_id'))}'.strip()
         return ''
 
-    def _progress_text(self, settlement: Mapping[str, Any] | None) -> str:
+    def _progress_text(
+        self,
+        settlement: Mapping[str, Any] | None,
+        state: Mapping[str, Any],
+        profile_id: str,
+        domain: Mapping[str, Any],
+    ) -> str:
         if not settlement or settlement.get('duplicate'):
             return ''
-        lines = []
+        lines = ['本局回顾']
+        route = state.get('route', {})
+        node_ids = route.get('node_ids', [])
+        node_index = min(max(0, int(route.get('node_index', 0))), max(0, len(node_ids) - 1))
+        visited_ids = set(node_ids[: node_index + 1])
+        visited_names = [
+            str(node.get('name', node.get('id', '')))
+            for node in domain.get('nodes', [])
+            if str(node.get('id', '')) in visited_ids
+        ]
+        player = state.get('players', {}).get(profile_id, {})
+        result_label = '成功撤离' if settlement.get('completed') else str(state.get('phase', '已结束'))
+        lines.append(f'结果：{result_label} · 行动 {int(player.get("actions_taken", 0))} 次 · 过日 {int(state.get("days_rested", 0))} 天')
+        lines.append(f'路线：{' → '.join(visited_names) or '尚无地点记录'}')
+        lines.append(
+            f'终局状态：HP {player.get("hp", 0)}/{player.get("max_hp", 0)}，'
+            f'SAN {player.get("san", 0)}/{player.get("max_san", 0)}，'
+            f'发现规律 {len(player.get("discovered_rules", []))} 条'
+        )
+        captured_ids = settlement.get('captures', [])
+        captured_names = [
+            self._ghost_name(str(state.get('pack_id', '')), str(state.get('pack_version', '')), str(ghost_id))
+            for ghost_id in captured_ids
+        ]
+        lines.append(f'捕获：{'、'.join(captured_names) if captured_names else '0只'}')
+        rewards = settlement.get('rewards', [])
+        if rewards:
+            reward_text = '、'.join(
+                f'{("魂晶" if reward.get("resource") == "soul_shards" else reward.get("resource", "奖励"))} '
+                f'+{int(reward.get("amount", 0))}'
+                for reward in rewards
+            )
+            lines.append(f'奖励：{reward_text}')
         for domain_id in settlement.get('unlocked_domains', []):
             name = str(domain_id)
             for entry in self.registry.entries.values():
@@ -514,6 +599,9 @@ class SoloRunService:
         ending = settlement.get('ending')
         if isinstance(ending, Mapping):
             lines.append(f'\n【{ending.get('title', '结局')}】\n{ending.get('text', '')}')
+        epilogue = settlement.get('epilogue')
+        if isinstance(epilogue, Mapping):
+            lines.append(f'\n【副本收尾·{epilogue.get('title', '支线')}】\n{epilogue.get('text', '')}')
         if lines:
             return '\n' + '\n'.join(lines)
         return ''

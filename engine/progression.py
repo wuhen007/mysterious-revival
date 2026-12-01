@@ -51,7 +51,7 @@ def apply_completion(
     """通关后写入章节进度与结局；返回本次新增的解锁项。"""
     unlocked: list[str] = []
     if outcome != "completed":
-        return {"unlocked_domains": unlocked, "ending": None}
+        return {"unlocked_domains": unlocked, "ending": None, "epilogue": None}
 
     domain_id = str(domain.get("id", ""))
     completed = profile_payload.setdefault("completed_domains", [])
@@ -66,21 +66,29 @@ def apply_completion(
             unlocked.append(value)
 
     ending = None
+    epilogue = None
     if domain.get("ending"):
-        ending = {
+        completion_text = {
             "title": str(domain["ending"].get("title", "结局")),
             "text": str(domain["ending"].get("text", "")),
             "domain_id": domain_id,
         }
-        profile_payload["ending"] = ending
-        profile_payload["ascended"] = True
+        if domain.get("unlock", {}).get("optional", False):
+            epilogue = completion_text
+            epilogues = profile_payload.setdefault("completed_epilogues", [])
+            if not any(item.get("domain_id") == domain_id for item in epilogues if isinstance(item, dict)):
+                epilogues.append(completion_text)
+        else:
+            ending = completion_text
+            profile_payload["ending"] = ending
+            profile_payload["ascended"] = True
 
     profile_payload["campaign_progress"] = {
         "completed": len(completed),
         "last_domain": domain_id,
         "rank": rank_for(profile_payload),
     }
-    return {"unlocked_domains": unlocked, "ending": ending}
+    return {"unlocked_domains": unlocked, "ending": ending, "epilogue": epilogue}
 
 
 def rank_for(profile_payload: Mapping[str, Any]) -> str:

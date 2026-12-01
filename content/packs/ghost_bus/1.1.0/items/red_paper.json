@@ -2,16 +2,16 @@
   "id": "red_paper",
   "schema_version": 1,
   "name": "红纸",
-  "description": "贴在鬼眼上可压制厉鬼复苏（杨间早期靠它续命）。",
+  "description": "贴在鬼眼上可压制厉鬼复苏，免除下一次休息时的自然复苏。",
   "target_types": [
-    "controlled_ghost",
-    "player"
+    "controlled_ghost"
   ],
   "uses": 1,
   "effects": [
     {
-      "type": "san_change",
-      "amount": 10
+      "type": "apply_status",
+      "status": "recovery_suppressed",
+      "turns": 1
     }
   ]
 }

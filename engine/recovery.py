@@ -158,6 +158,50 @@ def daily_recovery(ghost_count: int, deadlocked_count: int, config: RecoveryConf
     return max(0, count - max(0, int(deadlocked_count)))
 
 
+def apply_rest_recovery(state: dict[str, Any], profile_id: str) -> tuple[list[str], bool]:
+    """Apply one day of revival pressure to one player's controlled ghosts.
+
+    Returns:
+        The recovery messages and whether a ghost caused the player's collapse.
+    """
+    player = state.get("players", {}).get(profile_id)
+    if not isinstance(player, dict) or not player.get("alive", True):
+        return [], False
+
+    owned_units = [
+        unit
+        for unit in state.get("ghost_units", [])
+        if unit.get("side") == "friendly"
+        and unit.get("owner_profile_id") == profile_id
+        and not unit.get("rebelled")
+    ]
+    recovery_messages = []
+    for unit in owned_units:
+        if unit.get("deadlocked") or unit.get("recovery_frozen"):
+            continue
+        status = unit.setdefault("status", {})
+        if int(status.get("recovery_suppressed", 0)) > 0:
+            status.pop("recovery_suppressed", None)
+            recovery_messages.append(f"{unit.get('name', '驭鬼')}受到红纸压制，本日未增加复苏")
+            continue
+        recovery = min(
+            DEFAULT_CONFIG.collapse_threshold,
+            int(unit.get("recovery", 0)) + 1,
+        )
+        unit["recovery"] = recovery
+        recovery_messages.append(f"{unit.get('name', '驭鬼')}复苏 +1（{recovery}/100）")
+        if recovery >= DEFAULT_CONFIG.collapse_threshold:
+            player["hp"] = 0
+            player["alive"] = False
+            player["recovery_collapsed"] = True
+            for owned_unit in owned_units:
+                owned_unit["rebelled"] = True
+            state["phase"] = "dead"
+            return recovery_messages, True
+
+    return recovery_messages, False
+
+
 def collapse_check(unit: Mapping[str, Any], config: RecoveryConfig = DEFAULT_CONFIG) -> bool:
     return int(unit.get("recovery", 0)) >= config.collapse_threshold
 

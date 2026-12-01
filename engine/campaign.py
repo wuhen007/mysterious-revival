@@ -200,6 +200,7 @@ def settle_profile(
         "captured_ghost_ids": new_captures,
         "rewards": list(rewards) if first_clear else [],
         "unlocked_domains": progress["unlocked_domains"],
+        "epilogue": progress.get("epilogue"),
     }
     return {
         "duplicate": False,
@@ -210,4 +211,5 @@ def settle_profile(
         "captures": new_captures,
         "unlocked_domains": progress["unlocked_domains"],
         "ending": progress["ending"],
+        "epilogue": progress.get("epilogue"),
     }
