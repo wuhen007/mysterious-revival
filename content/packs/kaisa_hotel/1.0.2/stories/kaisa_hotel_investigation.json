@@ -1,0 +1,96 @@
+{
+  "id": "investigation_kaisa_hotel",
+  "schema_version": 1,
+  "name": "中山市·凯撒酒店现场调查",
+  "description": "记录中山市·凯撒酒店入口处的一种调查路径。",
+  "domain_ref": "kaisa_hotel",
+  "trigger": {
+    "conditions": []
+  },
+  "nodes": [],
+  "investigation_scenes": [
+    {
+      "id": "investigation_kaisa_hotel_entry",
+      "location_ref": "hotel_lobby",
+      "title": "大堂的异常痕迹",
+      "text": "前台登记簿最后一页写着你的名字。 现场留下了不止一种解释，你可以先比对痕迹，也可以尝试还原行动路线。",
+      "conditions": [],
+      "approaches": [
+        {
+          "id": "compare_evidence",
+          "label": "比对现场痕迹",
+          "cost": 1,
+          "conditions": [],
+          "result_text": "你把“前台登记簿最后一页写着你的名字。”与现场细节逐一核对，标记出一处值得继续追查的异常。",
+          "once": true,
+          "effects": [
+            {
+              "type": "set_story_flag",
+              "flag": "investigation_kaisa_hotel_evidence_compared",
+              "value": true
+            },
+            {
+              "type": "increment_counter",
+              "counter": "investigation_kaisa_hotel_evidence",
+              "amount": 1
+            }
+          ]
+        },
+        {
+          "id": "trace_route",
+          "label": "还原现场行动路线",
+          "cost": 1,
+          "conditions": [],
+          "result_text": "你沿着【大堂】的痕迹确认进入与离开的方向，把路线差异记进本局调查记录。",
+          "once": true,
+          "effects": [
+            {
+              "type": "set_story_flag",
+              "flag": "investigation_kaisa_hotel_route_traced",
+              "value": true
+            },
+            {
+              "type": "increment_counter",
+              "counter": "investigation_kaisa_hotel_evidence",
+              "amount": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "investigation_kaisa_hotel_backdoor",
+      "location_ref": "hotel_backdoor",
+      "title": "湿脚印与刀背刻字",
+      "text": "你把走廊的湿脚印与后厨柴刀上的「李庆之」并排比对，终于看清砍人鬼锁定目标的方式。",
+      "conditions": [
+        {
+          "type": "story_flag_matches",
+          "flag": "clue_li_qingzhi",
+          "value": true
+        },
+        {
+          "type": "counter_at_least",
+          "counter": "clues_found",
+          "value": 2
+        }
+      ],
+      "approaches": [
+        {
+          "id": "compare_footprints_with_cleaver",
+          "label": "比对湿脚印与柴刀刻字",
+          "cost": 1,
+          "conditions": [],
+          "result_text": "刀痕与脚印的方向吻合：踩中砍人鬼留下的脚印，就会被它锁定。",
+          "once": true,
+          "effects": [
+            {
+              "type": "reveal_rule",
+              "rule_ref": "footprint"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

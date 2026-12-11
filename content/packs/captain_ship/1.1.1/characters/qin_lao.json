@@ -1,0 +1,85 @@
+{
+  "id": "qin_lao",
+  "schema_version": 1,
+  "name": "秦老",
+  "description": "天生驭鬼者，娘胎里鬼已死机；总部的镇场底牌。",
+  "domain_ref": "captain_ship",
+  "location_ref": "ship_dock",
+  "dialogue_nodes": [
+    {
+      "id": "qin_lao_first",
+      "text": "秦老坐在码头的石阶上，像个普通老人：“船我见过。上一次，我没上去。”",
+      "conditions": [],
+      "choices": [
+        {
+          "id": "ql_ship",
+          "label": "问船的规则",
+          "text": "“船就是鬼域。上了船，就得按船的规矩来。”",
+          "effects": [
+            {
+              "type": "reveal_rule",
+              "rule_ref": "ship_domain"
+            }
+          ]
+        },
+        {
+          "id": "ql_hand",
+          "label": "请他出手一次",
+          "text": "他抬起手，又放下：“我出手，就回不来了。”",
+          "effects": [
+            {
+              "type": "set_story_flag",
+              "flag": "qin_lao_ready",
+              "value": true
+            },
+            {
+              "type": "san_change",
+              "amount": 10
+            },
+            {
+              "type": "npc_relation_change",
+              "character_ref": "qin_lao",
+              "amount": 10,
+              "memory_id": "qin_lao:relationship_ql_hand"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "qin_lao_trusted_followup",
+      "text": "秦老把手搭在石阶上，示意你说清楚船上遇到的事情。",
+      "conditions": [
+        {
+          "type": "npc_relation_at_least",
+          "character_ref": "qin_lao",
+          "value": 60
+        },
+        {
+          "type": "campaign_memory_seen",
+          "memory_id": "case_completed:captain_ship"
+        }
+      ],
+      "choices": [
+        {
+          "id": "qin_lao_followup_record",
+          "label": "告诉他船舱异状",
+          "text": "秦老听完后点头，答应以后继续帮你辨认海上的灵异征兆。",
+          "effects": [
+            {
+              "type": "set_story_flag",
+              "flag": "qin_lao_followup_recorded",
+              "value": true
+            },
+            {
+              "type": "npc_relation_change",
+              "character_ref": "qin_lao",
+              "amount": 5,
+              "memory_id": "qin_lao:followup_recorded"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

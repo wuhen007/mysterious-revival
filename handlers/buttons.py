@@ -7,7 +7,7 @@ from ..storage.repository import GameRepository
 class ButtonHandler:
     """Resolve callback IDs, then rely on the repository's atomic scope checks."""
 
-    _PROMPT_COMMANDS = {'prompt:solo:normal': '/鬼域 开局 七中学校 单人 普通', 'prompt:solo:hard': '/鬼域 开局 七中学校 单人 困难', 'prompt:party:normal': '/鬼域 开局 七中学校 团队 普通', 'prompt:party:hard': '/鬼域 开局 七中学校 团队 困难', 'prompt:solo:forward': '/鬼域 前进', 'prompt:solo:inventory': '/鬼域 背包'}
+    _PROMPT_COMMANDS = {'prompt:solo:normal': '/鬼域 开局 七中学校 单人 普通', 'prompt:solo:hard': '/鬼域 开局 七中学校 单人 困难', 'prompt:party:normal': '/鬼域 开局 七中学校 团队 普通', 'prompt:party:hard': '/鬼域 开局 七中学校 团队 困难', 'prompt:solo:forward': '/鬼域 前进', 'prompt:solo:inventory': '/鬼域 背包', 'prompt:daily:event': '/鬼域 今日', 'prompt:party:rest': '/鬼域 休息', 'prompt:solo:rest': '/鬼域 休息', 'prompt:party:rest-confirm': '/鬼域 休息 确认', 'prompt:solo:rest-confirm': '/鬼域 休息 确认'}
     def __init__(self, repository: GameRepository, solo_runs: SoloRunService, party_runs: PartyRunService):
         self.repository = repository
         self.solo_runs = solo_runs

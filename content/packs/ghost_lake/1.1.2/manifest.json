@@ -1,0 +1,16 @@
+{
+  "pack_id": "ghost_lake",
+  "version": "1.1.2",
+  "schema_version": 1,
+  "requires_engine_version": ">=0.3.0",
+  "name": "中州市·鬼湖",
+  "description": "闭上眼碰到湖水就会被拉下去。湖的源头在太平古镇，含 3.0 地点调查分支。 修正必需规律目标的对象文案。",
+  "chapter": 11,
+  "optional": false,
+  "starter_ghost_pool": [
+    {
+      "ghost_ref": "paper_man",
+      "weight": 1
+    }
+  ]
+}

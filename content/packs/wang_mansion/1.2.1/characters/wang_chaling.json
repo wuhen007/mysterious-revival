@@ -1,0 +1,81 @@
+{
+  "id": "wang_chaling",
+  "schema_version": 1,
+  "name": "王察灵",
+  "description": "王家这一代的守宅人；身边跟着父母、爷爷、奶奶四只鬼。",
+  "domain_ref": "wang_mansion",
+  "location_ref": "mansion_hall",
+  "dialogue_nodes": [
+    {
+      "id": "wang_chaling_first",
+      "text": "王察灵背对着摆钟：“钟响三次之前离开。第三次之后，你走不掉。”",
+      "conditions": [],
+      "choices": [
+        {
+          "id": "wcl_photo",
+          "label": "索要全家福",
+          "text": "他犹豫了一下，从怀里掏出一张折过的照片。",
+          "effects": [
+            {
+              "type": "set_story_flag",
+              "flag": "family_photo_taken",
+              "value": true
+            },
+            {
+              "type": "npc_relation_change",
+              "character_ref": "wang_chaling",
+              "amount": 10,
+              "memory_id": "wang_chaling:relationship_wcl_photo"
+            }
+          ]
+        },
+        {
+          "id": "wcl_clock",
+          "label": "问摆钟的规律",
+          "text": "“只能倒退固定的一段时间。打破钟，或者离开宅子。”",
+          "effects": [
+            {
+              "type": "reveal_rule",
+              "rule_ref": "time_rewind"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "wang_chaling_trusted_followup",
+      "text": "王察灵把全家福收回抽屉，提醒你摆钟的声音已经变了。",
+      "conditions": [
+        {
+          "type": "npc_relation_at_least",
+          "character_ref": "wang_chaling",
+          "value": 60
+        },
+        {
+          "type": "campaign_memory_seen",
+          "memory_id": "case_completed:wang_mansion"
+        }
+      ],
+      "choices": [
+        {
+          "id": "wang_chaling_followup_record",
+          "label": "记录摆钟变化",
+          "text": "你把摆钟的变化写进记录。王察灵默认你可以继续查问王家旧事。",
+          "effects": [
+            {
+              "type": "set_story_flag",
+              "flag": "wang_chaling_followup_recorded",
+              "value": true
+            },
+            {
+              "type": "npc_relation_change",
+              "character_ref": "wang_chaling",
+              "amount": 5,
+              "memory_id": "wang_chaling:followup_recorded"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

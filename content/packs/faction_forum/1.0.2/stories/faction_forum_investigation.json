@@ -1,0 +1,62 @@
+{
+  "id": "investigation_faction_forum",
+  "schema_version": 1,
+  "name": "灵异论坛·大海市现场调查",
+  "description": "记录灵异论坛·大海市入口处的一种调查路径。",
+  "domain_ref": "faction_forum",
+  "trigger": {
+    "conditions": []
+  },
+  "nodes": [],
+  "investigation_scenes": [
+    {
+      "id": "investigation_faction_forum_entry",
+      "location_ref": "forum_desk",
+      "title": "论坛前台的异常痕迹",
+      "text": "前台的排行榜上，第一名的照片是空白的。 现场留下了不止一种解释，你可以先比对痕迹，也可以尝试还原行动路线。",
+      "conditions": [],
+      "approaches": [
+        {
+          "id": "compare_evidence",
+          "label": "比对现场痕迹",
+          "cost": 1,
+          "conditions": [],
+          "result_text": "你把“前台的排行榜上，第一名的照片是空白的。”与现场细节逐一核对，标记出一处值得继续追查的异常。",
+          "once": true,
+          "effects": [
+            {
+              "type": "set_story_flag",
+              "flag": "investigation_faction_forum_evidence_compared",
+              "value": true
+            },
+            {
+              "type": "increment_counter",
+              "counter": "investigation_faction_forum_evidence",
+              "amount": 1
+            }
+          ]
+        },
+        {
+          "id": "trace_route",
+          "label": "还原现场行动路线",
+          "cost": 1,
+          "conditions": [],
+          "result_text": "你沿着【论坛前台】的痕迹确认进入与离开的方向，把路线差异记进本局调查记录。",
+          "once": true,
+          "effects": [
+            {
+              "type": "set_story_flag",
+              "flag": "investigation_faction_forum_route_traced",
+              "value": true
+            },
+            {
+              "type": "increment_counter",
+              "counter": "investigation_faction_forum_evidence",
+              "amount": 1
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

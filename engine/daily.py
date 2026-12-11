@@ -10,8 +10,17 @@ from .recovery import DEFAULT_CONFIG, RecoveryConfig, action_cap
 
 
 def today(payload: Mapping[str, Any] | None = None) -> str:
-    passed_days = max(0, int((payload or {}).get("passed_days", 0) or 0))
-    return (date.today() + timedelta(days=passed_days)).isoformat()
+    source = payload or {}
+    passed_days = max(0, int(source.get("passed_days", 0) or 0))
+    date_override = source.get("game_date_override")
+    if isinstance(date_override, str):
+        try:
+            base_date = date.fromisoformat(date_override)
+        except ValueError:
+            base_date = date.today()
+    else:
+        base_date = date.today()
+    return (base_date + timedelta(days=passed_days)).isoformat()
 
 
 def pass_day(payload: MutableMapping[str, Any]) -> str:
@@ -26,6 +35,16 @@ def budget(payload: Mapping[str, Any]) -> dict[str, Any]:
     if not isinstance(raw, dict):
         return {"date": today(payload), "used": 0}
     return {"date": str(raw.get("date", "")), "used": int(raw.get("used", 0) or 0)}
+
+
+def initialize(payload: MutableMapping[str, Any]) -> dict[str, Any]:
+    """Persist the current day and preserve its action count when available."""
+    game_date = today(payload)
+    state = budget(payload)
+    if state["date"] != game_date:
+        state = {"date": game_date, "used": 0}
+    payload["daily"] = state
+    return state
 
 
 def remaining(

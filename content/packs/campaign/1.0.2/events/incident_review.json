@@ -1,0 +1,30 @@
+{
+  "id": "incident_review",
+  "schema_version": 1,
+  "name": "尚未归档的行动复盘",
+  "description": "档案室收到一页没有签名的行动复盘，纸上记录着一个熟悉的撤离时间。",
+  "weight": 1,
+  "cooldown_days": 3,
+  "text": "你可以补上一条能够确认的现场信息，也可以保留未签名的原稿，等待其他队员认领。",
+  "conditions": [],
+  "choices": [
+    {
+      "id": "add_confirmed_detail",
+      "label": "补充一条已确认的现场细节",
+      "cost": 1,
+      "result_text": "档案室只保留了能与现有记录互相印证的内容。复盘仍有未解部分。",
+      "effects": [
+        {"type": "campaign_memory_add", "memory_id": "incident_review:confirmed_detail_added"}
+      ]
+    },
+    {
+      "id": "preserve_unsigned_review",
+      "label": "保留原稿，等待队员认领",
+      "cost": 1,
+      "result_text": "未签名原稿被单独封存。档案室会在后续行动复盘中继续核对。",
+      "effects": [
+        {"type": "campaign_memory_add", "memory_id": "incident_review:unsigned_copy_kept"}
+      ]
+    }
+  ]
+}

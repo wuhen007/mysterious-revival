@@ -1,0 +1,102 @@
+{
+  "id": "seven_school_survivor",
+  "schema_version": 1,
+  "name": "留在教室的人",
+  "description": "七中学校失踪事件中躲在教室里的幸存者。",
+  "domain_ref": "seven_school",
+  "location_ref": "school_classroom",
+  "dialogue_nodes": [
+    {
+      "id": "survivor_first_contact",
+      "text": "幸存者压低声音说：“敲门声数到第三次就会有人消失。我知道侧门怎么开，但我不敢一个人走。”",
+      "conditions": [
+        {
+          "type": "campaign_memory_not_seen",
+          "memory_id": "case_completed:seven_school"
+        }
+      ],
+      "choices": [
+        {
+          "id": "help_survivor",
+          "label": "带他去操场出口",
+          "text": "你答应护送幸存者。他告诉你，出口旁的储物柜里还有一份补给。",
+          "effects": [
+            {
+              "type": "set_story_flag",
+              "flag": "survivor_helped",
+              "value": true
+            },
+            {
+              "type": "npc_relation_change",
+              "character_ref": "seven_school_survivor",
+              "amount": 10,
+              "memory_id": "seven_school_survivor:helped"
+            }
+          ]
+        },
+        {
+          "id": "ask_knocks",
+          "label": "继续询问敲门规律",
+          "text": "幸存者确认：第三次敲门前的短暂停顿，是打断强攻的时机。",
+          "effects": [
+            {
+              "type": "set_story_flag",
+              "flag": "survivor_helped",
+              "value": false
+            },
+            {
+              "type": "set_story_flag",
+              "flag": "survivor_warned",
+              "value": true
+            },
+            {
+              "type": "reveal_rule",
+              "rule_ref": "three_knocks"
+            },
+            {
+              "type": "npc_relation_change",
+              "character_ref": "seven_school_survivor",
+              "amount": 3,
+              "memory_id": "seven_school_survivor:asked_about_knocks"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "survivor_trust_followup",
+      "text": "幸存者看见你仍记得刚才的承诺，愿意把藏起来的校园值班记录交给你。",
+      "conditions": [
+        {
+          "type": "npc_relation_at_least",
+          "character_ref": "seven_school_survivor",
+          "value": 60
+        },
+        {
+          "type": "campaign_memory_seen",
+          "memory_id": "case_completed:seven_school"
+        }
+      ],
+      "choices": [
+        {
+          "id": "accept_shift_log",
+          "label": "接过值班记录",
+          "text": "记录写着：敲门声响起时，走廊尽头的灯会先灭一次。",
+          "effects": [
+            {
+              "type": "set_story_flag",
+              "flag": "survivor_shift_log_received",
+              "value": true
+            },
+            {
+              "type": "npc_relation_change",
+              "character_ref": "seven_school_survivor",
+              "amount": 5,
+              "memory_id": "seven_school_survivor:accepted_shift_log"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

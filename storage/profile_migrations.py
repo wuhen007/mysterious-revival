@@ -5,7 +5,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any, Callable
 
-CURRENT_PROFILE_SCHEMA_VERSION = 1
+from ..engine.campaign_memory import CAMPAIGN_EVENT_LOG_LIMIT
+
+CURRENT_PROFILE_SCHEMA_VERSION = 7
 
 
 class ProfileMigrationError(ValueError):
@@ -34,8 +36,107 @@ def _migrate_v0_to_v1(payload: dict[str, Any]) -> dict[str, Any]:
     return migrated
 
 
+def _migrate_v1_to_v2(payload: dict[str, Any]) -> dict[str, Any]:
+    migrated = dict(payload)
+    expected_types = {
+        "case_history": list,
+        "npc_relations": dict,
+        "daily_event_state": dict,
+        "campaign_memories": list,
+    }
+    for field, expected_type in expected_types.items():
+        value = migrated.get(field)
+        if value is None:
+            migrated[field] = expected_type()
+        elif not isinstance(value, expected_type):
+            raise ProfileMigrationError(f"{field} must be a {expected_type.__name__}")
+    return migrated
+
+
+def _migrate_v2_to_v3(payload: dict[str, Any]) -> dict[str, Any]:
+    migrated = dict(payload)
+    history = migrated.get("daily_event_history")
+    if history is None:
+        migrated["daily_event_history"] = {}
+    elif not isinstance(history, dict):
+        raise ProfileMigrationError("daily_event_history must be a dict")
+    return migrated
+
+
+def _migrate_v3_to_v4(payload: dict[str, Any]) -> dict[str, Any]:
+    migrated = dict(payload)
+    recovery_by_ghost = migrated.get("ghost_recovery")
+    if recovery_by_ghost is None:
+        migrated["ghost_recovery"] = {}
+        return migrated
+    if not isinstance(recovery_by_ghost, dict):
+        raise ProfileMigrationError("ghost_recovery must be a dict")
+    for ghost_id, recovery in recovery_by_ghost.items():
+        if not isinstance(ghost_id, str) or not ghost_id:
+            raise ProfileMigrationError("ghost_recovery keys must be non-empty strings")
+        if isinstance(recovery, bool) or not isinstance(recovery, int):
+            raise ProfileMigrationError(f"ghost_recovery[{ghost_id!r}] must be an integer")
+        if not 0 <= recovery <= 100:
+            raise ProfileMigrationError(f"ghost_recovery[{ghost_id!r}] must be between 0 and 100")
+    return migrated
+
+
+def _migrate_v4_to_v5(payload: dict[str, Any]) -> dict[str, Any]:
+    migrated = dict(payload)
+    raw_deadlocked = migrated.get("deadlocked_ghost_ids")
+    if raw_deadlocked is None:
+        migrated["deadlocked_ghost_ids"] = []
+        return migrated
+    if not isinstance(raw_deadlocked, list):
+        raise ProfileMigrationError("deadlocked_ghost_ids must be a list")
+    deadlocked_ids: list[str] = []
+    for ghost_id in raw_deadlocked:
+        if not isinstance(ghost_id, str) or not ghost_id:
+            raise ProfileMigrationError(
+                "deadlocked_ghost_ids entries must be non-empty strings"
+            )
+        if ghost_id not in deadlocked_ids:
+            deadlocked_ids.append(ghost_id)
+    migrated["deadlocked_ghost_ids"] = deadlocked_ids
+    return migrated
+
+
+def _migrate_v5_to_v6(payload: dict[str, Any]) -> dict[str, Any]:
+    migrated = dict(payload)
+    event_log = migrated.get("campaign_event_log")
+    if event_log is None:
+        migrated["campaign_event_log"] = []
+    elif not isinstance(event_log, list):
+        raise ProfileMigrationError("campaign_event_log must be a list")
+    return migrated
+
+
+def _migrate_v6_to_v7(payload: dict[str, Any]) -> dict[str, Any]:
+    migrated = dict(payload)
+    event_log = migrated.get("campaign_event_log")
+    if event_log is None:
+        migrated["campaign_event_log"] = []
+    elif not isinstance(event_log, list):
+        raise ProfileMigrationError("campaign_event_log must be a list")
+    else:
+        if any(not isinstance(record, Mapping) for record in event_log):
+            raise ProfileMigrationError(
+                "campaign_event_log entries must be objects"
+            )
+        migrated["campaign_event_log"] = [
+            dict(record) for record in event_log[-CAMPAIGN_EVENT_LOG_LIMIT:]
+        ]
+    return migrated
+
+
 _MIGRATIONS: dict[int, Callable[[dict[str, Any]], dict[str, Any]]] = {
     1: _migrate_v0_to_v1,
+    2: _migrate_v1_to_v2,
+    3: _migrate_v2_to_v3,
+    4: _migrate_v3_to_v4,
+    5: _migrate_v4_to_v5,
+    6: _migrate_v5_to_v6,
+    7: _migrate_v6_to_v7,
 }
 
 

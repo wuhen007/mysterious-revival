@@ -1,0 +1,31 @@
+{
+  "id": "quiet_chapel",
+  "schema_version": 1,
+  "name": "临时安置点的祈祷室",
+  "description": "临时安置点的一间空屋被改成祈祷室，值守者请你决定是否留下名字。",
+  "weight": 1,
+  "once_per_campaign": true,
+  "text": "值守者说，留下名字可以让失联人员的名单多一个联系人，但也会让总部知道你最近在追查什么。",
+  "conditions": [],
+  "choices": [
+    {
+      "id": "leave_contact_name",
+      "label": "留下联络方式，帮助失联人员登记",
+      "cost": 1,
+      "result_text": "你的联络方式被加到失联名单。后来发现的相关记录会转交给你。",
+      "effects": [
+        {"type": "campaign_relation_change", "relation_id": "shelter_keeper", "amount": 5, "memory_id": "shelter_keeper:left_contact"},
+        {"type": "campaign_memory_add", "memory_id": "quiet_chapel:contact_left"}
+      ]
+    },
+    {
+      "id": "keep_name_private",
+      "label": "不留姓名，只登记匿名线索",
+      "cost": 1,
+      "result_text": "匿名线索被收下。值守者会保留记录，但不会主动联系你。",
+      "effects": [
+        {"type": "campaign_memory_add", "memory_id": "quiet_chapel:anonymous_note"}
+      ]
+    }
+  ]
+}

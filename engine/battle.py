@@ -17,7 +17,7 @@ from .ghost_control import (
     command_refused,
 )
 from .randomness import draw_float
-from .recovery import recovery_cost
+from .recovery import DEFAULT_CONFIG, RecoveryConfig, recovery_cost
 from .rules import observe, reveal_from_counteraction
 
 SOLO_ENEMY_HP_SCALE = 0.35
@@ -57,10 +57,18 @@ def infection_hits_at_distance(distance: str) -> bool:
 class BattleEngine:
     """Framework-independent deterministic solo battle rules."""
 
-    def __init__(self, registry: Any):
+    def __init__(self, registry: Any, recovery_config: RecoveryConfig = DEFAULT_CONFIG):
         self.registry = registry
+        self.recovery_config = recovery_config
 
-    def start_encounter(self, state: dict[str, Any], encounter_id: str, enemy_refs: Sequence[Mapping[str, Any]]) -> str:
+    def start_encounter(
+        self,
+        state: dict[str, Any],
+        encounter_id: str,
+        enemy_refs: Sequence[Mapping[str, Any]],
+        *,
+        defer_enemy_opening: bool = False,
+    ) -> str:
         if state.get("phase") != "explore":
             raise ValueError("a battle can only start during exploration")
         enemy_ids: list[str] = []
@@ -93,7 +101,7 @@ class BattleEngine:
             status = ancestor.setdefault("status", {})
             status["stunned_actions"] = max(1, int(status.get("stunned_actions", 0)))
         state["phase"] = "battle"
-        state["battle"] = {"encounter_id": encounter_id, "status": "active", "round": 1, "turn_order": [], "cursor": 0, "current_actor_id": None, "desperation_used": False, "enemy_unit_ids": enemy_ids, "log": []}
+        state["battle"] = {"encounter_id": encounter_id, "status": "active", "round": 1, "turn_order": [], "cursor": 0, "current_actor_id": None, "desperation_used": False, "enemy_unit_ids": enemy_ids, "opening_player_turn_pending": defer_enemy_opening, "log": []}
         state["battle"]["turn_order"] = [u["unit_id"] for u in order_turn_units(self._units(state))]
         turn_text = self._advance(state)
         if ancestors:
@@ -123,6 +131,7 @@ class BattleEngine:
                     battle["status"], state["phase"] = "retreated", "retreated"
                     return True, "队长成功带领队伍撤离；仅存活成员的合格成果会写入档案。", "ended"
                 battle["desperation_used"] = True
+                battle["opening_player_turn_pending"] = False
                 if state.get("party"):
                     state["party"]["desperation_used"] = True
                 player["escape_chance"] = 0
@@ -137,6 +146,7 @@ class BattleEngine:
                     return False, text, None
                 self._count_action(state, profile_id)
                 battle["desperation_used"] = True
+                battle["opening_player_turn_pending"] = False
                 if state.get("party"):
                     state["party"]["desperation_used"] = True
                 battle["cursor"] += 1
@@ -153,6 +163,7 @@ class BattleEngine:
             return False, invalid, None
         if float(actor.get("loyalty", 0)) < 30 and command_refused(float(actor["loyalty"]), draw_float(state["rng"])):
             self._count_action(state, profile_id)
+            battle["opening_player_turn_pending"] = False
             battle["cursor"] += 1
             return True, f"{actor['name']} 忠诚度过低，拒绝了命令；本次行动已消耗。\n{self._advance(state)}", self._terminal(state)
 
@@ -185,6 +196,7 @@ class BattleEngine:
         if not ok:
             return False, text, None
         self._count_action(state, profile_id)
+        battle["opening_player_turn_pending"] = False
         battle["cursor"] += 1
         return True, text + ("\n" + self._advance(state) if battle["status"] == "active" else ""), self._terminal(state)
 
@@ -213,9 +225,16 @@ class BattleEngine:
     def _skill(self, state: dict[str, Any], actor: dict[str, Any], action: Mapping[str, Any]) -> tuple[bool, str]:
         data = self._ghost_data(state, actor)
         skill_id = str(action.get("skill_id", ""))
-        skill = next((x for x in data.get("skills", []) if x.get("id") == skill_id), None)
+        skill = next(
+            (
+                item for item in data.get("skills", [])
+                if item.get("id") == skill_id or item.get("name") == skill_id
+            ),
+            None,
+        )
         if not skill:
             return False, "这只鬼没有该技能。"
+        skill_id = str(skill.get("id", skill_id))
         if int(actor.get("cooldowns", {}).get(skill_id, 0)) > 0:
             return False, "技能仍在冷却中。"
         if skill.get("type", "attack") not in SUPPORTED_GHOST_SKILL_TYPES:
@@ -234,18 +253,26 @@ class BattleEngine:
                 text = f"{text}\n（{actor['name']} 已死机，本次行动不产生复苏。）"
             else:
                 gain = recovery_cost(int(skill.get("recovery_cost", 2)), len(owned), deadlocked)
-                actor["recovery"] = min(100, int(actor.get("recovery", 0)) + gain)
-                text = f"{text}\n复苏 +{gain}（{actor['name']} {actor['recovery']}/100）。"
-                if actor["recovery"] >= 100:
-                    player = state.get("players", {}).get(owner_id)
-                    if isinstance(player, dict):
-                        player["hp"] = 0
-                        player["alive"] = False
-                        player["recovery_collapsed"] = True
+                threshold = self.recovery_config.collapse_threshold
+                actor["recovery"] = min(
+                    threshold, int(actor.get("recovery", 0)) + gain
+                )
+                text = (
+                    f"{text}\n复苏 +{gain}（{actor['name']} "
+                    f"{actor['recovery']}/{threshold}）。"
+                )
+                if actor["recovery"] >= threshold:
+                    player = state.get("players", {}).get(owner_id, {})
+                    player["hp"] = 0
+                    player["alive"] = False
+                    player["recovery_collapsed"] = True
                     for unit in owned:
                         unit["rebelled"] = True
-                    state["phase"] = "dead"
-                    text = f"{text}\n复苏失控——{actor['name']} 接管了这具身体，本局结束。"
+                    if state.get("party"):
+                        text = f"{text}\n复苏失控——{actor['name']} 接管了 {player.get('user_id', '队员')} 的身体；该队员倒下，其他队员仍可继续。"
+                    else:
+                        state["phase"] = "dead"
+                        text = f"{text}\n复苏失控——{actor['name']} 接管了这具身体，本局结束。"
         return ok, text
     def _observe(self, state: dict[str, Any], profile_id: str, actor: dict[str, Any], action: Mapping[str, Any]) -> tuple[bool, str]:
         target = self._target(state, str(action.get("target_id", "")), "enemy")
@@ -356,11 +383,32 @@ class BattleEngine:
                 lines.append(f"忠诚度恢复 {int(amount)}")
             elif kind == "illuminate" and target is not player:
                 status = target.setdefault("status", {})
-                status["illuminated"] = int(effect.get("turns", 2))
-                status["stunned_actions"] = max(int(status.get("stunned_actions", 0)), int(effect.get("skip_actions", 1)))
-                status["damage_taken_multiplier"] = float(effect.get("damage_multiplier", 1.5))
+                behavior = self._ghost_data(state, target).get("behavior", {})
+                illuminated_turns = int(effect.get("turns", 2))
+                skip_actions = max(
+                    0,
+                    int(
+                        behavior.get(
+                            "light_skip_actions", effect.get("skip_actions", 1)
+                        )
+                    ),
+                )
+                damage_multiplier = float(
+                    behavior.get(
+                        "light_damage_multiplier",
+                        effect.get("damage_multiplier", 1.5),
+                    )
+                )
+                status["illuminated"] = illuminated_turns
+                status["stunned_actions"] = max(
+                    int(status.get("stunned_actions", 0)), skip_actions
+                )
+                status["damage_taken_multiplier"] = damage_multiplier
                 self._discover_counteraction(state, profile_id, "illuminate")
-                lines.append("照明持续两轮，目标停顿一次且受击伤害提高 50%")
+                lines.append(
+                    f"照明持续 {illuminated_turns} 轮，目标停顿 {skip_actions} 次，"
+                    f"受击伤害为原来的 {damage_multiplier:g} 倍"
+                )
             elif kind == "apply_status":
                 status_name = str(effect.get("status", "effect"))
                 target.setdefault("status", {})[status_name] = int(effect.get("turns", 1))
@@ -403,6 +451,11 @@ class BattleEngine:
                 state["shared"].setdefault("story_flags", {})[str(story_flag)] = True
             if counter:
                 state["shared"].setdefault("rule_counteractions", {})[str(rule["id"])] = True
+                personal_counteractions = state["shared"].setdefault(
+                    "rule_counteractions_by_profile", {}
+                ).setdefault(profile_id, [])
+                if str(rule["id"]) not in personal_counteractions:
+                    personal_counteractions.append(str(rule["id"]))
             if found:
                 player["discovered_rules"].append(rule["id"])
                 if rule["id"] not in state["shared"].setdefault("discovered_rules", []):
@@ -422,6 +475,11 @@ class BattleEngine:
                     state["shared"].setdefault("story_flags", {})[str(story_flag)] = True
                 if action_id in rule.get("counteractions", []):
                     state["shared"].setdefault("rule_counteractions", {})[str(rule["id"])] = True
+                    personal_counteractions = state["shared"].setdefault(
+                        "rule_counteractions_by_profile", {}
+                    ).setdefault(profile_id, [])
+                    if str(rule["id"]) not in personal_counteractions:
+                        personal_counteractions.append(str(rule["id"]))
                 if found and rule["id"] not in player.setdefault("discovered_rules", []):
                     player["discovered_rules"].append(rule["id"])
                     if rule["id"] not in state["shared"].setdefault("discovered_rules", []):
@@ -443,10 +501,26 @@ class BattleEngine:
             enemies = [u for u in self._units(state, "enemy") if int(u.get("hp", 0)) > 0]
             if not enemies:
                 battle["status"], state["phase"] = "victory", "explore"
+                resolved_encounters = state.setdefault("shared", {}).setdefault(
+                    "resolved_encounters", []
+                )
+                encounter_id = str(battle.get("encounter_id", ""))
+                if encounter_id and encounter_id not in resolved_encounters:
+                    resolved_encounters.append(encounter_id)
                 for unit in self._units(state, "friendly"):
                     if not unit.get("rebelled"):
                         unit["loyalty"] = min(100, float(unit.get("loyalty", 0)) + 5)
                 lines.append("敌鬼已被制服，战斗胜利；己方鬼忠诚度恢复 5。")
+                pending_encounters = state.setdefault("pending_encounters", [])
+                if pending_encounters:
+                    next_encounter = pending_encounters.pop(0)
+                    lines.append(
+                        self.start_encounter(
+                            state,
+                            str(next_encounter["encounter_id"]),
+                            next_encounter["enemy_refs"],
+                        )
+                    )
                 break
             allies = [
                 unit for unit in self._units(state, "friendly")
@@ -497,6 +571,9 @@ class BattleEngine:
                 owner = state["players"].get(unit.get("owner_profile_id"), {})
                 lines.append(self._player_prompt(state, unit, owner))
                 break
+            if battle.get("opening_player_turn_pending"):
+                battle["cursor"] += 1
+                continue
             lines.extend(self._enemy_turn(state, unit, leader_id))
             battle["cursor"] += 1
         battle["log"].extend(lines)
@@ -685,8 +762,14 @@ class BattleEngine:
                             clue = clue.replace("第三次", f"第{threshold}次").replace("三次", f"{threshold}次")
                         clues.append(f"待调查线索：{clue}")
         clue_text = "\n".join(clues) if clues else "尚无规律线索。"
-        recovery_text = "已死机" if actor.get("deadlocked") else f"{int(actor.get('recovery', 0))}/100"
-        return f"轮到【{actor['name']}】（忠诚度 {actor.get('loyalty', 0):.0f}，复苏 {recovery_text}）。你 HP {player['hp']}/{player['max_hp']}、SAN {player['san']}/{player['max_san']}；敌方：{enemy_text}。\n{clue_text}\n可攻击、使用技能、观察、用道具、捕获、护主或跳过；复苏 ≥70 可尝试 `/鬼域 死机 <鬼名>`。"
+        threshold = self.recovery_config.collapse_threshold
+        recovery_text = (
+            "已死机"
+            if actor.get("deadlocked")
+            else f"{int(actor.get('recovery', 0))}/{threshold}"
+        )
+        deadlock_threshold = self.recovery_config.deadlock_threshold
+        return f"轮到【{actor['name']}】（忠诚度 {actor.get('loyalty', 0):.0f}，复苏 {recovery_text}）。你 HP {player['hp']}/{player['max_hp']}、SAN {player['san']}/{player['max_san']}；敌方：{enemy_text}。\n{clue_text}\n可攻击、使用技能、观察、用道具、捕获、护主或跳过；复苏 ≥{deadlock_threshold} 可尝试死机。"
 
     def _unit_can_act(self, unit: dict[str, Any] | None, battle: Mapping[str, Any], state: Mapping[str, Any] | None = None) -> bool:
         if not unit or int(unit.get("hp", 0)) <= 0 or unit.get("captured") or unit.get("rebelled"):

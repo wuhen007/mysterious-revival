@@ -1,0 +1,46 @@
+{
+  "id": "dispatcher_witness_followup",
+  "schema_version": 1,
+  "name": "目击者复核结果",
+  "description": "联络员带来你曾资助核实的目击者证词结果。",
+  "weight": 1,
+  "once_per_campaign": true,
+  "text": "联络员把你上次请人核实的证词和现场记录逐条比对。关键时间已经吻合，他请你决定如何归档这份结果。",
+  "conditions": [
+    {
+      "type": "campaign_memory_seen",
+      "memory_id": "hq_dispatcher:funded_witness_interview"
+    },
+    {
+      "type": "campaign_relation_at_least",
+      "relation_id": "hq_dispatcher",
+      "value": 55
+    }
+  ],
+  "choices": [
+    {
+      "id": "archive_witness_summary",
+      "label": "只归档核实后的时间线",
+      "cost": 1,
+      "result_text": "目击者的身份信息被留在总部，已确认的时间线进入案件档案。",
+      "effects": [
+        {
+          "type": "campaign_memory_add",
+          "memory_id": "dispatcher_followup:witness_timeline_archived"
+        }
+      ]
+    },
+    {
+      "id": "request_second_review",
+      "label": "请另一名联络员复核记录",
+      "cost": 1,
+      "result_text": "第二名联络员确认时间线没有矛盾，并将复核结论附在原档案后。",
+      "effects": [
+        {
+          "type": "campaign_memory_add",
+          "memory_id": "dispatcher_followup:second_review_complete"
+        }
+      ]
+    }
+  ]
+}

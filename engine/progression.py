@@ -43,6 +43,17 @@ def unlock_requirements(domain: Mapping[str, Any]) -> list[str]:
     return [str(item) for item in domain.get("unlock", {}).get("requires_completed", [])]
 
 
+def completion_record(domain: Mapping[str, Any]) -> dict[str, str] | None:
+    ending = domain.get("ending")
+    if not ending:
+        return None
+    return {
+        "title": str(ending.get("title", "结局")),
+        "text": str(ending.get("text", "")),
+        "domain_id": str(domain.get("id", "")),
+    }
+
+
 def apply_completion(
     profile_payload: MutableMapping[str, Any],
     domain: Mapping[str, Any],
@@ -67,12 +78,8 @@ def apply_completion(
 
     ending = None
     epilogue = None
-    if domain.get("ending"):
-        completion_text = {
-            "title": str(domain["ending"].get("title", "结局")),
-            "text": str(domain["ending"].get("text", "")),
-            "domain_id": domain_id,
-        }
+    completion_text = completion_record(domain)
+    if completion_text:
         if domain.get("unlock", {}).get("optional", False):
             epilogue = completion_text
             epilogues = profile_payload.setdefault("completed_epilogues", [])

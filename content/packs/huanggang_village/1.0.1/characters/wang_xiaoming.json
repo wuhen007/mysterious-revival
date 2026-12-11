@@ -1,0 +1,85 @@
+{
+  "id": "wang_xiaoming",
+  "schema_version": 1,
+  "name": "王小明",
+  "description": "总部研究员，习惯用数据和实验解释鬼；也是鬼差事件的始作俑者。",
+  "domain_ref": "huanggang_village",
+  "location_ref": "village_gate",
+  "dialogue_nodes": [
+    {
+      "id": "wang_xiaoming_first",
+      "text": "王小明推了推眼镜：“病鬼不主动杀人。它在维持平衡——一旦它被关起来，另一只就会失控。”",
+      "conditions": [],
+      "choices": [
+        {
+          "id": "wxm_data",
+          "label": "索要病鬼的观察数据",
+          "text": "他递给你一张纸，上面是咳嗽间隔与感染半径的对应表。",
+          "effects": [
+            {
+              "type": "reveal_rule",
+              "rule_ref": "sick_infection"
+            },
+            {
+              "type": "san_change",
+              "amount": -3
+            }
+          ]
+        },
+        {
+          "id": "wxm_warn",
+          "label": "警告他鬼棺实验的风险",
+          "text": "王小明沉默了两秒：“我知道。但总得有人试。”",
+          "effects": [
+            {
+              "type": "set_story_flag",
+              "flag": "coffin_warned",
+              "value": true
+            },
+            {
+              "type": "npc_relation_change",
+              "character_ref": "wang_xiaoming",
+              "amount": 10,
+              "memory_id": "wang_xiaoming:relationship_wxm_warn"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "wang_xiaoming_trusted_followup",
+      "text": "王小明把观察记录摊开，承认之前不该独自处理鬼棺实验。",
+      "conditions": [
+        {
+          "type": "npc_relation_at_least",
+          "character_ref": "wang_xiaoming",
+          "value": 60
+        },
+        {
+          "type": "campaign_memory_seen",
+          "memory_id": "case_completed:huanggang_village"
+        }
+      ],
+      "choices": [
+        {
+          "id": "wang_xiaoming_followup_record",
+          "label": "一起复核观察记录",
+          "text": "你们把病鬼活动时间逐项核对，王小明愿意在下一次调查中继续与你合作。",
+          "effects": [
+            {
+              "type": "set_story_flag",
+              "flag": "wang_xiaoming_followup_recorded",
+              "value": true
+            },
+            {
+              "type": "npc_relation_change",
+              "character_ref": "wang_xiaoming",
+              "amount": 5,
+              "memory_id": "wang_xiaoming:followup_recorded"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

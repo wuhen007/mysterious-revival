@@ -1,0 +1,30 @@
+{
+  "id": "field_team_debrief",
+  "schema_version": 1,
+  "name": "外勤复盘邀请",
+  "description": "两名外勤队员对同一段撤离记录意见不一，邀请你参加复盘。",
+  "weight": 1,
+  "once_per_campaign": true,
+  "text": "复盘可以补全一份旧案件记录，也可以把队员的分歧原样保留，避免过早定论。",
+  "conditions": [],
+  "choices": [
+    {
+      "id": "complete_team_debrief",
+      "label": "整理时间线，补全撤离记录",
+      "cost": 1,
+      "result_text": "两名队员确认了时间线。你把可核实的细节加入案件簿。",
+      "effects": [
+        {"type": "campaign_memory_add", "memory_id": "field_debrief:timeline_confirmed"}
+      ]
+    },
+    {
+      "id": "preserve_team_disagreement",
+      "label": "保留分歧，暂不形成结论",
+      "cost": 1,
+      "result_text": "复盘记录保留了两种说法。之后遇到类似现场时，你会看到这条争议提示。",
+      "effects": [
+        {"type": "campaign_memory_add", "memory_id": "field_debrief:disagreement_preserved"}
+      ]
+    }
+  ]
+}

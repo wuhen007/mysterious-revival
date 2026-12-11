@@ -1,0 +1,30 @@
+{
+  "id": "dispatch_board",
+  "schema_version": 1,
+  "name": "调度板上的空白格",
+  "description": "调度板上有一格被擦得很干净，值班员说那里原本写着一个地点。",
+  "weight": 1,
+  "cooldown_days": 3,
+  "text": "你可以把空白格留给未来的委托，也可以根据旧记录写下最后一次出现的街区名。",
+  "conditions": [],
+  "choices": [
+    {
+      "id": "leave_dispatch_blank",
+      "label": "保留空白，等待新委托",
+      "cost": 1,
+      "result_text": "空白格被标注为待核实。下次同一地点出现时，调度员会提醒你查看旧记录。",
+      "effects": [
+        {"type": "campaign_memory_add", "memory_id": "dispatch_board:location_pending"}
+      ]
+    },
+    {
+      "id": "write_last_known_block",
+      "label": "写下旧记录里的街区名",
+      "cost": 1,
+      "result_text": "街区名被重新写回调度板。值班员没有解释是谁擦掉的。",
+      "effects": [
+        {"type": "campaign_memory_add", "memory_id": "dispatch_board:block_restored"}
+      ]
+    }
+  ]
+}

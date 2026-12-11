@@ -1,0 +1,30 @@
+{
+  "id": "empty_frequency",
+  "schema_version": 1,
+  "name": "空频段的回声",
+  "description": "值班电台在没有接收信号时，仍录下了一段短促回声。",
+  "weight": 1,
+  "cooldown_days": 3,
+  "text": "技术员愿意和你一起复听，也可以先把设备关机，避免空频段持续影响值班人员。",
+  "conditions": [],
+  "choices": [
+    {
+      "id": "review_empty_frequency",
+      "label": "复听回声并标记重复音节",
+      "cost": 1,
+      "result_text": "回声中有一段与旧录音相同的停顿。重复部分已记入案件簿。",
+      "effects": [
+        {"type": "campaign_memory_add", "memory_id": "radio_frequency:repeated_pause"}
+      ]
+    },
+    {
+      "id": "switch_off_radio",
+      "label": "关掉电台，保留原始录音",
+      "cost": 1,
+      "result_text": "电台停止播放。原始录音被封存，值班人员可以正常休息。",
+      "effects": [
+        {"type": "campaign_memory_add", "memory_id": "radio_frequency:sealed_recording"}
+      ]
+    }
+  ]
+}

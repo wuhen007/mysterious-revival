@@ -1,0 +1,31 @@
+{
+  "id": "survivor_night_report",
+  "schema_version": 1,
+  "name": "深夜避难点来信",
+  "description": "避难点送来一封延迟的求助信，信封上有总部封条。",
+  "weight": 1,
+  "once_per_campaign": true,
+  "text": "值班员核对封条后发现，寄信人已经离开避难点。你可以用魂晶请人追查去向，也可以把信件线索留给之后的调查。",
+  "conditions": [],
+  "choices": [
+    {
+      "id": "fund_search",
+      "label": "花 1 枚魂晶追查寄信人",
+      "cost": 1,
+      "result_text": "追查人员找到一处新的避难点。值班员把位置记进总部简报。",
+      "effects": [
+        {"type": "campaign_resource_change", "resource": "soul_shards", "amount": -1},
+        {"type": "campaign_memory_add", "memory_id": "shelter_letter:search_funded"}
+      ]
+    },
+    {
+      "id": "archive_letter",
+      "label": "封存信件，等下次任务核实",
+      "cost": 1,
+      "result_text": "信件被放入待核实档案。之后遇到相同封条时，值班员会提醒你。",
+      "effects": [
+        {"type": "campaign_memory_add", "memory_id": "shelter_letter:archived"}
+      ]
+    }
+  ]
+}

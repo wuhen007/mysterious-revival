@@ -1,0 +1,86 @@
+{
+  "id": "cao_yang",
+  "schema_version": 1,
+  "name": "曹洋",
+  "description": "十二队长之一；能力与来历在原著中着墨较少。",
+  "domain_ref": "faction_headquarters",
+  "location_ref": "hq_hall",
+  "dialogue_nodes": [
+    {
+      "id": "cao_yang_first",
+      "text": "曹洋靠在门边：“总部开会，从来不是为了解决问题，是为了分配问题。”",
+      "conditions": [],
+      "choices": [
+        {
+          "id": "cy_intel",
+          "label": "交换一份情报",
+          "text": "他递来一张写着三个代号的纸条。",
+          "effects": [
+            {
+              "type": "set_story_flag",
+              "flag": "captain_intel",
+              "value": true
+            },
+            {
+              "type": "resource_reward",
+              "resource": "soul_shards",
+              "amount": 2
+            },
+            {
+              "type": "npc_relation_change",
+              "character_ref": "cao_yang",
+              "amount": 10,
+              "memory_id": "cao_yang:relationship_cy_intel"
+            }
+          ]
+        },
+        {
+          "id": "cy_later",
+          "label": "问十二队长的格局",
+          "text": "“有人守城，有人守人，有人守着自己那点东西。”",
+          "effects": [
+            {
+              "type": "san_change",
+              "amount": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cao_yang_trusted_followup",
+      "text": "曹洋接过情报副本，确认你没有隐去现场风险。",
+      "conditions": [
+        {
+          "type": "npc_relation_at_least",
+          "character_ref": "cao_yang",
+          "value": 60
+        },
+        {
+          "type": "campaign_memory_seen",
+          "memory_id": "case_completed:faction_headquarters"
+        }
+      ],
+      "choices": [
+        {
+          "id": "cao_yang_followup_record",
+          "label": "交给他风险记录",
+          "text": "曹洋把你的现场记录列入十二队的简报，表示之后会继续共享情报。",
+          "effects": [
+            {
+              "type": "set_story_flag",
+              "flag": "cao_yang_followup_recorded",
+              "value": true
+            },
+            {
+              "type": "npc_relation_change",
+              "character_ref": "cao_yang",
+              "amount": 5,
+              "memory_id": "cao_yang:followup_recorded"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,62 @@
+{
+  "id": "investigation_captain_ship",
+  "schema_version": 1,
+  "name": "船现场调查",
+  "description": "记录船入口处的一种调查路径。",
+  "domain_ref": "captain_ship",
+  "trigger": {
+    "conditions": []
+  },
+  "nodes": [],
+  "investigation_scenes": [
+    {
+      "id": "investigation_captain_ship_entry",
+      "location_ref": "ship_dock",
+      "title": "码头的异常痕迹",
+      "text": "码头的潮汐表停在同一天，已经停了很多年。 现场留下了不止一种解释，你可以先比对痕迹，也可以尝试还原行动路线。",
+      "conditions": [],
+      "approaches": [
+        {
+          "id": "compare_evidence",
+          "label": "比对现场痕迹",
+          "cost": 1,
+          "conditions": [],
+          "result_text": "你把“码头的潮汐表停在同一天，已经停了很多年。”与现场细节逐一核对，标记出一处值得继续追查的异常。",
+          "once": true,
+          "effects": [
+            {
+              "type": "set_story_flag",
+              "flag": "investigation_captain_ship_evidence_compared",
+              "value": true
+            },
+            {
+              "type": "increment_counter",
+              "counter": "investigation_captain_ship_evidence",
+              "amount": 1
+            }
+          ]
+        },
+        {
+          "id": "trace_route",
+          "label": "还原现场行动路线",
+          "cost": 1,
+          "conditions": [],
+          "result_text": "你沿着【码头】的痕迹确认进入与离开的方向，把路线差异记进本局调查记录。",
+          "once": true,
+          "effects": [
+            {
+              "type": "set_story_flag",
+              "flag": "investigation_captain_ship_route_traced",
+              "value": true
+            },
+            {
+              "type": "increment_counter",
+              "counter": "investigation_captain_ship_evidence",
+              "amount": 1
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

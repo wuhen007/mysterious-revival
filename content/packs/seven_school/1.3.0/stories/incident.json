@@ -1,0 +1,112 @@
+{
+  "id": "seven_school_story",
+  "schema_version": 1,
+  "name": "七中失踪事件",
+  "description": "调查走廊敲门、幸存者与失踪事件的联系。",
+  "domain_ref": "seven_school",
+  "character_ref": "seven_school_survivor",
+  "trigger": {
+    "conditions": []
+  },
+  "nodes": [
+    {
+      "id": "corridor_supply_cache",
+      "location_ref": "school_corridor",
+      "conditions": [],
+      "text": "走廊储物柜没有上锁，里面留有总部补给。",
+      "once": true,
+      "effects": [
+        {
+          "type": "item_add",
+          "item_ref": "ghost_candle",
+          "quantity": 1
+        }
+      ]
+    },
+    {
+      "id": "exit_survivor_rescued",
+      "location_ref": "school_playground_exit",
+      "conditions": [
+        {
+          "type": "story_flag_matches",
+          "flag": "survivor_helped",
+          "value": true
+        }
+      ],
+      "text": "幸存者也安全抵达操场。他把找到的灵魂碎片交给了你。",
+      "once": true,
+      "effects": [
+        {
+          "type": "resource_reward",
+          "resource": "soul_shards",
+          "amount": 1
+        }
+      ]
+    },
+    {
+      "id": "exit_survivor_missing",
+      "location_ref": "school_playground_exit",
+      "conditions": [
+        {
+          "type": "story_flag_matches",
+          "flag": "survivor_helped",
+          "value": false
+        }
+      ],
+      "text": "操场出口只剩下幸存者留下的求救纸条。",
+      "once": true,
+      "effects": []
+    }
+  ],
+  "investigation_scenes": [
+    {
+      "id": "corridor_wet_footprints",
+      "location_ref": "school_corridor",
+      "title": "走廊里的湿脚印",
+      "text": "一串湿脚印从教室门口延伸到走廊深处，水迹间夹着细碎的泥土。",
+      "conditions": [],
+      "approaches": [
+        {
+          "id": "follow_footprints",
+          "label": "沿脚印追查",
+          "cost": 1,
+          "conditions": [],
+          "result_text": "脚印在第三间教室门口突然折返，像是有人听见敲门后仓促逃开。你记下了这条异常路线。",
+          "once": true,
+          "effects": [
+            {
+              "type": "set_story_flag",
+              "flag": "corridor_footprints_followed",
+              "value": true
+            },
+            {
+              "type": "increment_counter",
+              "counter": "school_route_evidence",
+              "amount": 1
+            }
+          ]
+        },
+        {
+          "id": "inspect_mud",
+          "label": "检查泥土来源",
+          "cost": 1,
+          "conditions": [],
+          "result_text": "泥土里混着操场边的白色砂砾。有人从出口方向进过走廊，现场并非只有一个人留下痕迹。",
+          "once": true,
+          "effects": [
+            {
+              "type": "set_story_flag",
+              "flag": "corridor_mud_identified",
+              "value": true
+            },
+            {
+              "type": "increment_counter",
+              "counter": "school_route_evidence",
+              "amount": 1
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

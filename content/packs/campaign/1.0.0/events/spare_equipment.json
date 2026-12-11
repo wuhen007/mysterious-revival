@@ -1,0 +1,31 @@
+{
+  "id": "spare_equipment",
+  "schema_version": 1,
+  "name": "器材室的备用箱",
+  "description": "器材室发现一只备用箱被人移动过，封条完整但重量不对。",
+  "weight": 1,
+  "once_per_campaign": true,
+  "text": "库管请你决定是否花魂晶重新清点。若不清点，备用箱会继续封存并等待下一次集中盘点。",
+  "conditions": [],
+  "choices": [
+    {
+      "id": "fund_equipment_audit",
+      "label": "花 1 枚魂晶安排夜间盘点",
+      "cost": 1,
+      "result_text": "盘点确认少了一件没有入账的旧器材。异常库存已记入你的跨局记忆。",
+      "effects": [
+        {"type": "campaign_resource_change", "resource": "soul_shards", "amount": -1},
+        {"type": "campaign_memory_add", "memory_id": "spare_equipment:unlogged_item"}
+      ]
+    },
+    {
+      "id": "defer_equipment_audit",
+      "label": "保留封条，等下一次集中盘点",
+      "cost": 1,
+      "result_text": "封条情况被记录。库管会在集中盘点时优先复查这只备用箱。",
+      "effects": [
+        {"type": "campaign_memory_add", "memory_id": "spare_equipment:audit_deferred"}
+      ]
+    }
+  ]
+}

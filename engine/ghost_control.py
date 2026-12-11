@@ -14,7 +14,11 @@ DEFAULT_PLAYER_HP = 100
 DEFAULT_PLAYER_SAN = 100
 
 
-def recruit_once(profile_payload: dict[str, Any], manifest: Mapping[str, Any]) -> str | None:
+def recruit_once(
+    profile_payload: dict[str, Any],
+    manifest: Mapping[str, Any],
+    seed_override: str | None = None,
+) -> str | None:
     """Assign exactly one weighted starter ghost to a new campaign profile."""
     existing = profile_payload.get("starter_ghost_id")
     if isinstance(existing, str) and existing:
@@ -28,7 +32,7 @@ def recruit_once(profile_payload: dict[str, Any], manifest: Mapping[str, Any]) -
     pool = manifest.get("starter_ghost_pool", [])
     if not isinstance(pool, list):
         raise TypeError("manifest starter_ghost_pool must be a list")
-    seed = secrets.token_hex(16)
+    seed = str(seed_override) if seed_override else secrets.token_hex(16)
     rng = new_rng_state(seed)
     choice = weighted_choice(
         rng,
@@ -46,6 +50,47 @@ def recruit_once(profile_payload: dict[str, Any], manifest: Mapping[str, Any]) -
     profile_payload["owned_ghost_ids"] = [choice]
     profile_payload["recruitment_status"] = "recruited"
     return choice
+
+
+def recruit_replacement_once(
+    owned_ghost_ids: list[str],
+    manifest: Mapping[str, Any],
+    seed_override: str | None = None,
+    fallback_ghosts: list[Mapping[str, Any]] | None = None,
+) -> dict[str, Any] | None:
+    """Roll an unowned ghost candidate while preserving its pinned content reference."""
+    pool = manifest.get("starter_ghost_pool", [])
+    if not isinstance(pool, list):
+        raise TypeError("manifest starter_ghost_pool must be a list")
+    owned = {str(ghost_id) for ghost_id in owned_ghost_ids}
+    candidates = [
+        {**entry, "pack_id": str(entry.get("pack_id", "")), "pack_version": str(entry.get("pack_version", ""))}
+        for entry in pool
+        if isinstance(entry, dict)
+        and isinstance(entry.get("ghost_ref"), str)
+        and entry["ghost_ref"] not in owned
+        and isinstance(entry.get("weight", 1), (int, float))
+    ]
+    if not candidates:
+        candidates = [
+            {**dict(candidate), "weight": 1}
+            for candidate in fallback_ghosts or []
+            if isinstance(candidate, Mapping)
+            and isinstance(candidate.get("ghost_ref"), str)
+            and str(candidate["ghost_ref"]) not in owned
+        ]
+    if not candidates:
+        return None
+    seed = str(seed_override) if seed_override else secrets.token_hex(16)
+    rng = new_rng_state(seed)
+    selected_key = weighted_choice(
+        rng,
+        (
+            (str(index), float(candidate.get("weight", 1)))
+            for index, candidate in enumerate(candidates)
+        ),
+    )
+    return candidates[int(selected_key)]
 
 
 def capture_probability(
@@ -78,8 +123,12 @@ def build_unit(
     unit_id: str,
     side: str,
     owner_profile_id: str | None,
+    deadlocked: bool = False,
 ) -> dict[str, Any]:
     stats = ghost_data.get("stats", {})
+    loyalty = float(ghost_data.get("base_loyalty", 50)) if side == "friendly" else 0
+    if deadlocked and side == "friendly":
+        loyalty = max(loyalty, 60.0)
     return {
         "unit_id": unit_id,
         "ghost_id": str(ghost_data["id"]),
@@ -91,15 +140,36 @@ def build_unit(
         "attack": int(stats.get("attack", 1)),
         "defense": int(stats.get("defense", 0)),
         "speed": int(stats.get("speed", 1)),
-        "loyalty": float(ghost_data.get("base_loyalty", 50)) if side == "friendly" else 0,
+        "loyalty": loyalty,
         "cooldowns": {},
         "counters": {},
-        "status": {},
+        "status": {"deadlock": 1} if deadlocked else {},
         "captured": False,
         "rebelled": False,
         "recovery": 0,
-        "deadlocked": False,
-        "recovery_frozen": False,
+        "deadlocked": bool(deadlocked),
+        "recovery_frozen": bool(deadlocked),
+    }
+
+
+def stored_ghost_recovery(profile_payload: Mapping[str, Any], ghost_id: str) -> int:
+    recovery_by_ghost = profile_payload.get("ghost_recovery", {})
+    if not isinstance(recovery_by_ghost, Mapping):
+        return 0
+    recovery = recovery_by_ghost.get(ghost_id, 0)
+    if isinstance(recovery, bool) or not isinstance(recovery, int):
+        return 0
+    return max(0, min(100, recovery))
+
+
+def stored_deadlocked_ghost_ids(profile_payload: Mapping[str, Any]) -> set[str]:
+    values = profile_payload.get("deadlocked_ghost_ids", [])
+    if not isinstance(values, (list, tuple, set)):
+        return set()
+    return {
+        str(ghost_id)
+        for ghost_id in values
+        if isinstance(ghost_id, str) and ghost_id
     }
 
 
@@ -179,13 +249,23 @@ def build_solo_run_state(profile: Mapping[str, Any], domain: Mapping[str, Any], 
         raise ValueError("active ghost formation contains a ghost not owned by the profile")
 
     ghosts: list[dict[str, Any]] = []
+    deadlocked_ids = stored_deadlocked_ghost_ids(payload)
     for slot, ghost_id in enumerate(active_ids, start=1):
         entry = resolve_owned_ghost_entry(registry, payload, ghost_id, pack_id, version)
         if entry is None:
             raise ValueError(f"owned ghost {ghost_id!r} has no available pinned content reference")
-        unit = build_unit(entry.data, f"friendly:{profile_id}:{slot}", "friendly", profile_id)
+        unit = build_unit(
+            entry.data,
+            f"friendly:{profile_id}:{slot}",
+            "friendly",
+            profile_id,
+            deadlocked=ghost_id in deadlocked_ids,
+        )
         unit["ghost_pack_id"] = entry.pack_id
         unit["ghost_pack_version"] = entry.version
+        unit["recovery"] = (
+            0 if unit["deadlocked"] else stored_ghost_recovery(payload, ghost_id)
+        )
         ghosts.append(unit)
 
     nodes = domain.get("nodes", [])
@@ -218,6 +298,8 @@ def build_solo_run_state(profile: Mapping[str, Any], domain: Mapping[str, Any], 
                 "hp": DEFAULT_PLAYER_HP,
                 "max_hp": DEFAULT_PLAYER_HP,
                 "san": DEFAULT_PLAYER_SAN,
+                "npc_relations": dict(payload.get("npc_relations", {})),
+                "campaign_memories": list(payload.get("campaign_memories", [])),
                 "max_san": DEFAULT_PLAYER_SAN,
                 "alive": True,
                 "recovery": 0,

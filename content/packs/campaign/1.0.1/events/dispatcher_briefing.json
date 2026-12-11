@@ -1,0 +1,43 @@
+{
+  "id": "dispatcher_briefing",
+  "schema_version": 1,
+  "name": "联络员的临时委托",
+  "description": "总部联络员请你判断应把有限经费投向哪里。",
+  "weight": 1,
+  "once_per_campaign": true,
+  "text": "联络员压低声音说，今早收到两份互相矛盾的消息。可以花时间核实目击者，也可以把经费留给下一次出勤。",
+  "conditions": [],
+  "choices": [
+    {
+      "id": "interview_witness",
+      "label": "用魂晶请目击者复述细节",
+      "cost": 1,
+      "result_text": "目击者补充了一段可信的现场描述。联络员記下你愿意花资源核实消息。",
+      "effects": [
+        {
+          "type": "campaign_resource_change",
+          "resource": "soul_shards",
+          "amount": -1
+        },
+        {
+          "type": "campaign_relation_change",
+          "relation_id": "hq_dispatcher",
+          "amount": 5,
+          "memory_id": "hq_dispatcher:funded_witness_interview"
+        }
+      ]
+    },
+    {
+      "id": "save_dispatch_funds",
+      "label": "暂缓核实，保留出勤经费",
+      "cost": 1,
+      "result_text": "你把经费留给后续行动。联络员同意先把这条消息列为待核实。",
+      "effects": [
+        {
+          "type": "campaign_memory_add",
+          "memory_id": "hq_dispatcher:message_unverified"
+        }
+      ]
+    }
+  ]
+}

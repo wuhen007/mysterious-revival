@@ -1,0 +1,41 @@
+{
+  "id": "dispatcher_unverified_followup",
+  "schema_version": 1,
+  "name": "待核实消息回访",
+  "description": "联络员回访你曾决定暂缓核实的那条消息。",
+  "weight": 1,
+  "once_per_campaign": true,
+  "text": "联络员重新翻出你上次暂缓核实的消息。来源仍未确认，但一处时间记录与另一份行动报告相近。",
+  "conditions": [
+    {
+      "type": "campaign_memory_seen",
+      "memory_id": "hq_dispatcher:message_unverified"
+    }
+  ],
+  "choices": [
+    {
+      "id": "keep_message_pending",
+      "label": "继续标记为待核实",
+      "cost": 1,
+      "result_text": "联络员保留了疑点，没有把未经确认的信息写成结论。",
+      "effects": [
+        {
+          "type": "campaign_memory_add",
+          "memory_id": "dispatcher_followup:message_still_pending"
+        }
+      ]
+    },
+    {
+      "id": "compare_dispatch_times",
+      "label": "与其他出勤时间交叉比对",
+      "cost": 1,
+      "result_text": "两份记录的时间差缩小到十分钟，消息仍需现场调查才能确认。",
+      "effects": [
+        {
+          "type": "campaign_memory_add",
+          "memory_id": "dispatcher_followup:dispatch_times_compared"
+        }
+      ]
+    }
+  ]
+}

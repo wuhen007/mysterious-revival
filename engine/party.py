@@ -4,12 +4,15 @@ from collections.abc import Mapping
 from typing import Any
 
 from .campaign import mission_kit_for_difficulty
+from .daily import remaining as remaining_daily_actions
 from .ghost_control import (
     DEFAULT_PLAYER_HP,
     DEFAULT_PLAYER_SAN,
     MAX_GHOST_SLOTS,
     build_unit,
     resolve_owned_ghost_entry,
+    stored_deadlocked_ghost_ids,
+    stored_ghost_recovery,
 )
 from .randomness import new_rng_state
 
@@ -31,25 +34,62 @@ def current_explorer(state: Mapping[str, Any]) -> str | None:
     for offset in range(len(order)):
         profile_id = order[(cursor + offset) % len(order)]
         player = players.get(profile_id, {})
-        if bool(player.get("alive", int(player.get("hp", 0)) > 0)) and int(player.get("hp", 0)) > 0:
+        if (
+            bool(player.get("alive", int(player.get("hp", 0)) > 0))
+            and int(player.get("hp", 0)) > 0
+            and int(player.get("actions_remaining_today", 1)) > 0
+        ):
             return profile_id
     return None
 
 
-def complete_exploration_action(state: dict[str, Any], profile_id: str) -> bool:
+def remaining_battle_actors(
+    state: Mapping[str, Any],
+    profile_id: str,
+    remaining_actions: int,
+    battle: Mapping[str, Any] | None = None,
+) -> int:
+    """Count a member's living, commandable ghosts while their action budget remains."""
+    player = state.get("players", {}).get(profile_id, {})
+    if remaining_actions <= 0 or not player.get(
+        "alive", int(player.get("hp", 0)) > 0
+    ) or int(player.get("hp", 0)) <= 0:
+        return 0
+    round_number = int((battle or state.get("battle", {})).get("round", 0) or 0)
+    return sum(
+        1
+        for unit in state.get("ghost_units", [])
+        if unit.get("side") == "friendly"
+        and unit.get("owner_profile_id") == profile_id
+        and int(unit.get("hp", 0)) > 0
+        and not unit.get("rebelled")
+        and not unit.get("captured")
+        and int(unit.get("captured_round", 0)) != round_number
+    )
+
+
+def complete_exploration_action(
+    state: dict[str, Any], profile_id: str, action_count: int = 1
+) -> bool:
     if current_explorer(state) != profile_id:
         return False
     order = state["party"]["exploration_order"]
     player = state["players"][profile_id]
-    player["actions_taken"] = int(player.get("actions_taken", 0)) + 1
-    state["party"]["exploration_cursor"] = (int(state["party"].get("exploration_cursor", 0)) + 1) % len(order)
+    player["actions_taken"] = int(player.get("actions_taken", 0)) + max(
+        1, int(action_count)
+    )
+    state["party"]["exploration_cursor"] = (order.index(profile_id) + 1) % len(order)
     return True
 
 
-def record_effective_action(state: dict[str, Any], profile_id: str) -> None:
+def record_effective_action(
+    state: dict[str, Any], profile_id: str, action_count: int = 1
+) -> None:
     player = state.get("players", {}).get(profile_id)
     if player is not None:
-        player["actions_taken"] = int(player.get("actions_taken", 0)) + 1
+        player["actions_taken"] = int(player.get("actions_taken", 0)) + max(
+            1, int(action_count)
+        )
 
 
 def party_defeated(state: Mapping[str, Any]) -> bool:
@@ -118,6 +158,7 @@ def build_party_run_state(
         owned = payload.get("owned_ghost_ids", [])
         if not owned:
             raise ValueError(f"member {profile_id} has no recruited ghost")
+        deadlocked_ids = stored_deadlocked_ghost_ids(payload)
         raw_selected = (selected_ghost_ids or {}).get(profile_id)
         if raw_selected is None:
             raw_selected = payload.get("active_ghost_ids")
@@ -138,9 +179,18 @@ def build_party_run_state(
             if ghost_entry is None:
                 raise ValueError(f"member owned ghost {ghost_id!r} has no available content reference")
             unit_id = f"friendly:{profile_id}:{len(roster_unit_ids) + 1}"
-            ghost = build_unit(ghost_entry.data, unit_id, "friendly", profile_id)
+            ghost = build_unit(
+                ghost_entry.data,
+                unit_id,
+                "friendly",
+                profile_id,
+                deadlocked=ghost_id in deadlocked_ids,
+            )
             ghost["ghost_pack_id"] = ghost_entry.pack_id
             ghost["ghost_pack_version"] = ghost_entry.version
+            ghost["recovery"] = (
+                0 if ghost["deadlocked"] else stored_ghost_recovery(payload, ghost_id)
+            )
             ghost_units.append(ghost)
             roster_unit_ids.append(unit_id)
         inventory: dict[str, int] = {}
@@ -152,6 +202,14 @@ def build_party_run_state(
             if registry.get("items", item_id, pack_id, version) is None:
                 raise ValueError(f"mission item {item_id!r} is missing from pinned content")
             inventory[item_id] = inventory.get(item_id, 0) + quantity
+        member_ghosts = [
+            ghost
+            for ghost in ghost_units
+            if ghost.get("owner_profile_id") == profile_id
+        ]
+        all_deadlocked = bool(member_ghosts) and all(
+            ghost.get("deadlocked") for ghost in member_ghosts
+        )
         players[profile_id] = {
             "user_id": str(profile.get("user_id", profile_id)),
             "hp": DEFAULT_PLAYER_HP,
@@ -165,6 +223,11 @@ def build_party_run_state(
             "inventory": inventory,
             "ghost_unit_ids": roster_unit_ids,
             "discovered_rules": list(payload.get("discovered_rules", [])),
+            "npc_relations": dict(payload.get("npc_relations", {})),
+            "campaign_memories": list(payload.get("campaign_memories", [])),
+            "actions_remaining_today": remaining_daily_actions(
+                payload, len(roster_unit_ids), all_deadlocked
+            ),
             "actions_taken": 0,
             "guard_multiplier": 1.0,
             "status": {},

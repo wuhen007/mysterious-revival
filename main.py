@@ -212,8 +212,8 @@ class Main(Star):
         yield self._render(event, response)
 
     @ghost_domain.command('开始')
-    async def recruit(self, event: AstrMessageEvent):
-        yield self._respond(event, '开始')
+    async def recruit(self, event: AstrMessageEvent, argument: str=''):
+        yield self._respond(event, '开始', argument)
 
     @ghost_domain.command('开局')
     async def open_run(self, event: AstrMessageEvent, domain: str='七中学校', mode: str='', difficulty: str=''):
@@ -244,9 +244,29 @@ class Main(Star):
     async def status(self, event: AstrMessageEvent):
         yield self._respond(event, '状态')
 
+    @ghost_domain.command('今日')
+    async def daily_event(self, event: AstrMessageEvent, argument: str=''):
+        yield self._respond(event, '今日', argument)
+
+    @ghost_domain.command('事件')
+    async def daily_event_choice(self, event: AstrMessageEvent, choice_id: str=''):
+        yield self._respond(event, '事件', choice_id)
+
+    @ghost_domain.command('案件')
+    async def cases(self, event: AstrMessageEvent, case_number: str=''):
+        yield self._respond(event, '案件', case_number)
+
+    @ghost_domain.command('记忆')
+    async def memory_book(self, event: AstrMessageEvent, record_number: str=''):
+        yield self._respond(event, '记忆', record_number)
+
+    @ghost_domain.command('线索簿')
+    async def clue_book(self, event: AstrMessageEvent):
+        yield self._respond(event, '线索簿')
+
     @ghost_domain.command('休息')
-    async def rest(self, event: AstrMessageEvent):
-        yield self._respond(event, '休息')
+    async def rest(self, event: AstrMessageEvent, confirmation: str=''):
+        yield self._respond(event, '休息', confirmation)
 
     @ghost_domain.command('编队')
     async def formation(self, event: AstrMessageEvent, operation: str='', ghost_id: str=''):
@@ -282,9 +302,14 @@ class Main(Star):
     async def advance(self, event: AstrMessageEvent):
         yield self._respond(event, '前进')
 
+    @ghost_domain.command('返回')
+    async def backtrack(self, event: AstrMessageEvent):
+        yield self._respond(event, '返回')
+
     @ghost_domain.command('调查')
-    async def investigate(self, event: AstrMessageEvent):
-        yield self._respond(event, '调查')
+    async def investigate(self, event: AstrMessageEvent, scene_id: str='', approach_id: str=''):
+        argument = ' '.join(part for part in (scene_id, approach_id) if part)
+        yield self._respond(event, '调查', argument)
 
     @ghost_domain.command('交谈')
     async def talk(self, event: AstrMessageEvent, character_name: str=''):

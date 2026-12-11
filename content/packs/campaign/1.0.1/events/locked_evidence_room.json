@@ -1,0 +1,31 @@
+{
+  "id": "locked_evidence_room",
+  "schema_version": 1,
+  "name": "封存物证室申请",
+  "description": "资料员申请重新开启一间封存物证室，理由栏只写着一个副本编号。",
+  "weight": 1,
+  "once_per_campaign": true,
+  "text": "申请需要一枚魂晶办理夜间调阅，也可以暂缓申请，等你确认副本编号后再处理。",
+  "conditions": [],
+  "choices": [
+    {
+      "id": "open_evidence_room",
+      "label": "支付 1 枚魂晶，调阅值班记录",
+      "cost": 1,
+      "result_text": "值班记录显示，物证室在封存前曾收到一份未登记的现场照片。",
+      "effects": [
+        {"type": "campaign_resource_change", "resource": "soul_shards", "amount": -1},
+        {"type": "campaign_memory_add", "memory_id": "evidence_room:night_record_read"}
+      ]
+    },
+    {
+      "id": "defer_evidence_room",
+      "label": "暂缓申请，记录待核实编号",
+      "cost": 1,
+      "result_text": "你把编号记入案件线索。资料员会在对应副本解锁后再次提醒。",
+      "effects": [
+        {"type": "campaign_memory_add", "memory_id": "evidence_room:request_deferred"}
+      ]
+    }
+  ]
+}

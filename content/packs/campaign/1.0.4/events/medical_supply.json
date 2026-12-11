@@ -1,0 +1,41 @@
+{
+  "id": "medical_supply",
+  "schema_version": 1,
+  "name": "医疗站的临时缺口",
+  "description": "医疗站急需一批消毒物资，仓库里还有一份可调拨的备用品。",
+  "weight": 1,
+  "once_per_campaign": true,
+  "text": "值班员说，刚撤下来的队员需要消毒用品。你可以花魂晶补足医疗站经费，也可以把备用库存情况记入本次简报回执。",
+  "conditions": [],
+  "choices": [
+    {
+      "id": "fund_medical_stock",
+      "label": "捐出 1 枚魂晶补齐医疗站",
+      "cost": 1,
+      "result_text": "医疗站收到了补充经费。库存缺口和本次拨款记录在总部简报回执中。",
+      "effects": [
+        {
+          "type": "campaign_resource_change",
+          "resource": "soul_shards",
+          "amount": -1
+        },
+        {
+          "type": "campaign_memory_add",
+          "memory_id": "medical_station:funded_stock"
+        }
+      ]
+    },
+    {
+      "id": "keep_personal_supply",
+      "label": "登记备用库存，交由后续调度",
+      "cost": 1,
+      "result_text": "值班员把备用库存情况记入简报回执；物资尚未实际调拨。",
+      "effects": [
+        {
+          "type": "campaign_memory_add",
+          "memory_id": "medical_station:took_backup_supply"
+        }
+      ]
+    }
+  ]
+}

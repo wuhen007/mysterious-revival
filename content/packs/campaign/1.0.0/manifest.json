@@ -1,0 +1,7 @@
+{
+  "pack_id": "campaign",
+  "version": "1.0.0",
+  "requires_engine_version": ">=0.3.0",
+  "name": "总部日常简报",
+  "description": "跨章节使用的总部事件与玩家长期记忆。"
+}

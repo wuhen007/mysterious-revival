@@ -1,0 +1,41 @@
+{
+  "id": "shelter_search_followup",
+  "schema_version": 1,
+  "name": "新避难点位置回报",
+  "description": "值班员带来你曾资助追查的寄信人去向。",
+  "weight": 1,
+  "once_per_campaign": true,
+  "text": "追查人员按你上次批准的经费找到一处新的避难点。值班员把位置与转运时间交给你复核。",
+  "conditions": [
+    {
+      "type": "campaign_memory_seen",
+      "memory_id": "shelter_letter:search_funded"
+    }
+  ],
+  "choices": [
+    {
+      "id": "record_shelter_location",
+      "label": "将位置列入总部简报",
+      "cost": 1,
+      "result_text": "新避难点位置已记入总部档案。本次位置处理方式可在总部简报记忆簿回看。",
+      "effects": [
+        {
+          "type": "campaign_memory_add",
+          "memory_id": "shelter_followup:location_recorded"
+        }
+      ]
+    },
+    {
+      "id": "verify_transfer_time",
+      "label": "先核对转运时间",
+      "cost": 1,
+      "result_text": "转运时间与求助信寄出的日期吻合，值班员补全了档案时间线。",
+      "effects": [
+        {
+          "type": "campaign_memory_add",
+          "memory_id": "shelter_followup:transfer_time_verified"
+        }
+      ]
+    }
+  ]
+}

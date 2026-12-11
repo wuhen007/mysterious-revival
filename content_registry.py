@@ -1,16 +1,21 @@
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 from typing import Any
 
 from .engine.models import ContentEntry, ValidationIssue
 from .engine.content_contracts import (
     SUPPORTED_CAMPAIGN_REWARD_TYPES,
+    SUPPORTED_EVENT_EFFECT_TYPES,
+    SUPPORTED_EVENT_CONDITION_TYPES,
     SUPPORTED_GHOST_BEHAVIOR_KINDS,
+    SUPPORTED_GHOST_BEHAVIOR_FIELDS,
     SUPPORTED_GHOST_SKILL_TYPES,
     SUPPORTED_ITEM_EFFECT_TYPES,
     SUPPORTED_BEHAVIOR_DISTANCE_VALUES,
+    SUPPORTED_BEHAVIOR_LIGHT_STATUS_VALUES,
     SUPPORTED_BEHAVIOR_TARGET_STRATEGIES,
     SUPPORTED_STORY_CONDITION_TYPES,
     SUPPORTED_STORY_EFFECT_TYPES,
@@ -43,6 +48,7 @@ _CONTENT_TYPES: dict[str, dict[str, type | tuple[type, ...]]] = {
         "dialogue_nodes": list,
     },
     "stories": {"domain_ref": str, "trigger": dict, "nodes": list},
+    "events": {"text": str, "weight": (int, float), "conditions": list, "choices": list},
 }
 
 _COMMON_FIELDS = ("id", "schema_version", "name", "description")
@@ -84,6 +90,9 @@ class ContentRegistry:
             for key, entry in self.entries.items()
             if entry.content_type == "domains"
         ]
+        self._validate_global_ids()
+        self._validate_memory_references()
+        self._validate_story_flag_references()
         self._validate_campaign_links(domains)
         return list(self.issues)
 
@@ -147,6 +156,7 @@ class ContentRegistry:
         if not isinstance(manifest, dict):
             self._issue(manifest_path, "$", "manifest must be a JSON object")
             return
+        self._validate_finite_numbers(manifest, manifest_path, "$")
         for field in ("pack_id", "version", "requires_engine_version"):
             if not isinstance(manifest.get(field), str) or not manifest[field].strip():
                 self._issue(manifest_path, f"$.{field}", "required non-empty string")
@@ -195,6 +205,7 @@ class ContentRegistry:
                     if data is not None:
                         self._issue(file_path, "$", "content object must be a JSON object")
                     continue
+                self._validate_finite_numbers(data, file_path, "$")
                 self._validate_object(content_type, data, file_path)
                 object_id = data.get("id")
                 if isinstance(object_id, str) and object_id:
@@ -369,6 +380,84 @@ class ContentRegistry:
                     self._issue(path, f"{node_path}.location_ref", "expected non-empty location reference")
                 if not isinstance(node.get("text"), str) or not node.get("text"):
                     self._issue(path, f"{node_path}.text", "required non-empty string")
+            scenes = data.get("investigation_scenes", [])
+            if not isinstance(scenes, list):
+                self._issue(path, "$.investigation_scenes", "expected array")
+            else:
+                for scene_index, scene in enumerate(scenes):
+                    scene_path = f"$.investigation_scenes[{scene_index}]"
+                    if not isinstance(scene, dict):
+                        self._issue(path, scene_path, "expected object")
+                        continue
+                    for field in ("id", "location_ref", "title", "text"):
+                        if not isinstance(scene.get(field), str) or not scene[field].strip():
+                            self._issue(path, f"{scene_path}.{field}", "required non-empty string")
+                    approaches = scene.get("approaches", [])
+                    if not isinstance(approaches, list) or not approaches:
+                        self._issue(path, f"{scene_path}.approaches", "expected non-empty array")
+                        continue
+                    seen_approaches: set[str] = set()
+                    for approach_index, approach in enumerate(approaches):
+                        approach_path = f"{scene_path}.approaches[{approach_index}]"
+                        if not isinstance(approach, dict):
+                            self._issue(path, approach_path, "expected object")
+                            continue
+                        approach_id = approach.get("id")
+                        if not isinstance(approach_id, str) or not approach_id.strip():
+                            self._issue(path, f"{approach_path}.id", "required non-empty string")
+                        elif approach_id in seen_approaches:
+                            self._issue(path, f"{approach_path}.id", f"duplicate approach id {approach_id!r}")
+                        else:
+                            seen_approaches.add(approach_id)
+                        if not isinstance(approach.get("label"), str) or not approach["label"].strip():
+                            self._issue(path, f"{approach_path}.label", "required non-empty string")
+                        if not isinstance(approach.get("result_text"), str) or not approach["result_text"].strip():
+                            self._issue(path, f"{approach_path}.result_text", "required non-empty string")
+                        cost = approach.get("cost", 1)
+                        if isinstance(cost, bool) or not isinstance(cost, int) or not 1 <= cost <= 10:
+                            self._issue(path, f"{approach_path}.cost", "expected integer from 1 to 10")
+        if content_type == "events":
+            weight = data.get("weight")
+            if isinstance(weight, bool) or not isinstance(weight, (int, float)) or weight <= 0:
+                self._issue(path, "$.weight", "expected positive number")
+            if "once_per_campaign" in data and not isinstance(data["once_per_campaign"], bool):
+                self._issue(path, "$.once_per_campaign", "expected boolean")
+            if "cooldown_days" in data:
+                cooldown = data["cooldown_days"]
+                if isinstance(cooldown, bool) or not isinstance(cooldown, int) or cooldown < 0:
+                    self._issue(path, "$.cooldown_days", "expected non-negative integer")
+            choices = data.get("choices", [])
+            if not isinstance(choices, list) or len(choices) < 2:
+                self._issue(path, "$.choices", "expected at least two choices")
+            else:
+                seen_choices: set[str] = set()
+                for choice_index, choice in enumerate(choices):
+                    choice_path = f"$.choices[{choice_index}]"
+                    if not isinstance(choice, dict):
+                        self._issue(path, choice_path, "expected object")
+                        continue
+                    choice_id = choice.get("id")
+                    if not isinstance(choice_id, str) or not choice_id.strip():
+                        self._issue(path, f"{choice_path}.id", "required non-empty string")
+                    elif choice_id in seen_choices:
+                        self._issue(path, f"{choice_path}.id", f"duplicate choice id {choice_id!r}")
+                    else:
+                        seen_choices.add(choice_id)
+                    for field in ("label", "result_text"):
+                        if not isinstance(choice.get(field), str) or not choice[field].strip():
+                            self._issue(path, f"{choice_path}.{field}", "required non-empty string")
+                    effects = choice.get("effects", [])
+                    if not isinstance(effects, list):
+                        self._issue(path, f"{choice_path}.effects", "expected array")
+                    elif not effects:
+                        self._issue(
+                            path,
+                            f"{choice_path}.effects",
+                            "expected at least one effect",
+                        )
+                    cost = choice.get("cost", 1)
+                    if isinstance(cost, bool) or not isinstance(cost, int) or not 1 <= cost <= 10:
+                        self._issue(path, f"{choice_path}.cost", "expected integer from 1 to 10")
         if content_type == "domains":
             modes = data.get("supported_modes")
             if isinstance(modes, list):
@@ -449,7 +538,7 @@ class ContentRegistry:
             variants = data.get("difficulty_variants", {})
             if not isinstance(variants, dict):
                 self._issue(path, "$.difficulty_variants", "expected object")
-        for nested_field in ("nodes", "encounters", "skills", "rules", "dialogue_nodes"):
+        for nested_field in ("nodes", "encounters", "skills", "rules", "dialogue_nodes", "investigation_scenes", "approaches", "choices"):
             nested = data.get(nested_field)
             if not isinstance(nested, list):
                 continue
@@ -545,12 +634,337 @@ class ContentRegistry:
             for domain_id in sorted(graph):
                 visit(domain_id)
 
+    def _validate_global_ids(self) -> None:
+        """Reject pack collisions for IDs used as global campaign keys.
+
+        Domain IDs drive campaign progression and event IDs key daily-event
+        history, so both namespaces must remain unique across content packs.
+        Versions of an ID within the same pack remain valid.
+        """
+        by_global_id: dict[tuple[str, str], dict[str, list[ContentEntry]]] = {}
+        for entry in self.entries.values():
+            if entry.content_type not in {"domains", "events"}:
+                continue
+            object_id = str(entry.data.get("id", ""))
+            if not object_id:
+                continue
+            pack_entries = by_global_id.setdefault(
+                (entry.content_type, object_id), {}
+            )
+            pack_entries.setdefault(entry.pack_id, []).append(entry)
+
+        for (content_type, object_id), pack_entries in by_global_id.items():
+            pack_ids = sorted(pack_entries)
+            if len(pack_ids) < 2:
+                continue
+            for pack_id in pack_ids:
+                other_packs = [other for other in pack_ids if other != pack_id]
+                for entry in pack_entries[pack_id]:
+                    entry_key = (
+                        entry.content_type,
+                        entry.pack_id,
+                        entry.version,
+                        object_id,
+                    )
+                    self._issue(
+                        self._entry_paths[entry_key],
+                        "$.id",
+                        f"{content_type} ID {object_id!r} is also declared by pack(s) "
+                        f"{', '.join(other_packs)}; this ID must be globally unique",
+                    )
+
+    def _validate_memory_references(self) -> None:
+        """Ensure historical and current content memory conditions have producers."""
+        latest_entry_versions: dict[
+            tuple[str, str, str],
+            tuple[tuple[int, ...], tuple[str, str, str, str]],
+        ] = {}
+        for entry_key, entry in self.entries.items():
+            object_id = str(entry.data.get("id", ""))
+            if not object_id:
+                continue
+            scope = (entry.content_type, entry.pack_id, object_id)
+            version_key = self._version_key(entry.version)
+            current = latest_entry_versions.get(scope)
+            if current is None or version_key > current[0]:
+                latest_entry_versions[scope] = (version_key, entry_key)
+        latest_entry_keys = {
+            entry_key for _version_key, entry_key in latest_entry_versions.values()
+        }
+
+        produced_memories: set[str] = set()
+        latest_produced_memories: set[str] = set()
+        references: list[tuple[Path, str, str]] = []
+        latest_references: list[tuple[Path, str, str]] = []
+        for entry_key, entry in self.entries.items():
+            file_path = self._entry_paths[entry_key]
+            is_latest_entry = entry_key in latest_entry_keys
+            if entry.content_type == "domains":
+                domain_id = str(entry.data.get("id", ""))
+                if domain_id:
+                    produced_memories.add(f"case_completed:{domain_id}")
+                    if is_latest_entry:
+                        latest_produced_memories.add(f"case_completed:{domain_id}")
+            elif entry.content_type == "events" and entry.data.get(
+                "once_per_campaign"
+            ):
+                event_id = str(entry.data.get("id", ""))
+                if event_id:
+                    produced_memories.add(f"daily_event:{event_id}")
+                    if is_latest_entry:
+                        latest_produced_memories.add(f"daily_event:{event_id}")
+            elif entry.content_type == "characters":
+                character_id = str(entry.data.get("id", ""))
+                for node in entry.data.get("dialogue_nodes", []):
+                    if not isinstance(node, dict):
+                        continue
+                    node_id = str(node.get("id", ""))
+                    if not character_id or not node_id:
+                        continue
+                    memory_prefix = (
+                        f"dialogue_choice:{entry.pack_id}:"
+                        f"{character_id}:{node_id}"
+                    )
+                    produced_memories.add(memory_prefix)
+                    if is_latest_entry:
+                        latest_produced_memories.add(memory_prefix)
+                    for choice in node.get("choices", []):
+                        if isinstance(choice, dict) and choice.get("id"):
+                            memory_id = f"{memory_prefix}:{choice['id']}"
+                            produced_memories.add(memory_id)
+                            if is_latest_entry:
+                                latest_produced_memories.add(memory_id)
+
+            pending = [(entry.data, "$")]
+            while pending:
+                value, json_path = pending.pop()
+                if isinstance(value, dict):
+                    kind = value.get("type")
+                    memory_id = value.get("memory_id")
+                    if kind in {
+                        "campaign_memory_add",
+                        "campaign_relation_change",
+                        "npc_relation_change",
+                    } and isinstance(memory_id, str) and memory_id.strip():
+                        produced_memories.add(memory_id)
+                        if is_latest_entry:
+                            latest_produced_memories.add(memory_id)
+                    if kind in {"campaign_memory_seen", "campaign_memory_not_seen"}:
+                        if isinstance(memory_id, str) and memory_id.strip():
+                            references.append(
+                                (file_path, f"{json_path}.memory_id", memory_id)
+                            )
+                            if is_latest_entry:
+                                latest_references.append(
+                                    (file_path, f"{json_path}.memory_id", memory_id)
+                                )
+                    pending.extend(
+                        (child, f"{json_path}.{key}")
+                        for key, child in value.items()
+                    )
+                elif isinstance(value, list):
+                    pending.extend(
+                        (child, f"{json_path}[{index}]")
+                        for index, child in enumerate(value)
+                    )
+
+        for file_path, json_path, memory_id in references:
+            if memory_id not in produced_memories:
+                self._issue(
+                    file_path,
+                    json_path,
+                    f"campaign memory {memory_id!r} has no content or campaign producer",
+                )
+
+        for file_path, json_path, memory_id in latest_references:
+            if (
+                memory_id in produced_memories
+                and memory_id not in latest_produced_memories
+            ):
+                self._issue(
+                    file_path,
+                    json_path,
+                    f"campaign memory {memory_id!r} has no producer in the latest content catalog",
+                )
+
+    @staticmethod
+    def _counter_effect_totals(effects: Any) -> dict[str, int]:
+        """Return the positive counter increments from one selectable action."""
+        totals: dict[str, int] = {}
+        if not isinstance(effects, list):
+            return totals
+        for effect in effects:
+            if not isinstance(effect, dict) or effect.get("type") != "increment_counter":
+                continue
+            counter = effect.get("counter")
+            if not isinstance(counter, str) or not counter.strip():
+                continue
+            try:
+                amount = int(effect.get("amount", 1))
+            except (TypeError, ValueError):
+                continue
+            totals[counter] = totals.get(counter, 0) + max(0, amount)
+        return totals
+
+    def _validate_story_flag_references(self) -> None:
+        """Ensure pinned story conditions have compatible local producers."""
+        produced_flags: dict[tuple[str, str], dict[str, list[Any]]] = {}
+        counter_capacity: dict[tuple[str, str], dict[str, int]] = {}
+        unbounded_counters: dict[tuple[str, str], set[str]] = {}
+        flag_references: list[tuple[Path, tuple[str, str], str, str, Any]] = []
+        counter_references: list[tuple[Path, tuple[str, str], str, str, Any]] = []
+
+        def add_counter_group(
+            scope: tuple[str, str], totals: dict[str, int], repeatable: bool = False
+        ) -> None:
+            for counter, amount in totals.items():
+                if amount <= 0:
+                    continue
+                if repeatable:
+                    unbounded_counters.setdefault(scope, set()).add(counter)
+                else:
+                    scoped_totals = counter_capacity.setdefault(scope, {})
+                    scoped_totals[counter] = scoped_totals.get(counter, 0) + amount
+
+        for entry_key, entry in self.entries.items():
+            scope = (entry.pack_id, entry.version)
+            file_path = self._entry_paths[entry_key]
+            if entry.content_type == "domains":
+                clue_count = sum(
+                    len(node.get("clues", []))
+                    for node in entry.data.get("nodes", [])
+                    if isinstance(node, dict)
+                    and isinstance(node.get("clues", []), list)
+                )
+                add_counter_group(scope, {"clues_found": clue_count})
+            elif entry.content_type == "stories":
+                for node in entry.data.get("nodes", []):
+                    if not isinstance(node, dict):
+                        continue
+                    add_counter_group(
+                        scope,
+                        self._counter_effect_totals(node.get("effects", [])),
+                        repeatable=node.get("once", True) is False,
+                    )
+                for scene in entry.data.get("investigation_scenes", []):
+                    if not isinstance(scene, dict):
+                        continue
+                    for approach in scene.get("approaches", []):
+                        if isinstance(approach, dict):
+                            add_counter_group(
+                                scope,
+                                self._counter_effect_totals(approach.get("effects", [])),
+                            )
+            elif entry.content_type == "characters":
+                for node in entry.data.get("dialogue_nodes", []):
+                    if not isinstance(node, dict):
+                        continue
+                    alternative_totals: dict[str, int] = {}
+                    for choice in node.get("choices", []):
+                        if not isinstance(choice, dict):
+                            continue
+                        for counter, amount in self._counter_effect_totals(
+                            choice.get("effects", [])
+                        ).items():
+                            alternative_totals[counter] = max(
+                                alternative_totals.get(counter, 0), amount
+                            )
+                    add_counter_group(scope, alternative_totals)
+
+            pending = [(entry.data, "$")]
+            while pending:
+                value, json_path = pending.pop()
+                if isinstance(value, dict):
+                    kind = value.get("type")
+                    if kind == "set_story_flag":
+                        flag = value.get("flag")
+                        if isinstance(flag, str) and flag.strip():
+                            values = produced_flags.setdefault(scope, {}).setdefault(flag, [])
+                            written_value = value.get("value", True)
+                            if not any(existing == written_value for existing in values):
+                                values.append(written_value)
+                    if kind == "story_flag_matches":
+                        flag = value.get("flag")
+                        if isinstance(flag, str) and flag.strip():
+                            flag_references.append(
+                                (
+                                    file_path,
+                                    scope,
+                                    f"{json_path}.flag",
+                                    flag,
+                                    value.get("value"),
+                                )
+                            )
+                    if kind == "counter_at_least":
+                        counter = value.get("counter")
+                        if isinstance(counter, str) and counter.strip():
+                            counter_references.append(
+                                (
+                                    file_path,
+                                    scope,
+                                    f"{json_path}.counter",
+                                    counter,
+                                    value.get("value", 1),
+                                )
+                            )
+                    counteraction_flag = value.get("story_flag_on_counteraction")
+                    if isinstance(counteraction_flag, str) and counteraction_flag.strip():
+                        values = produced_flags.setdefault(scope, {}).setdefault(
+                            counteraction_flag, []
+                        )
+                        if not any(existing is True for existing in values):
+                            values.append(True)
+                    pending.extend(
+                        (child, f"{json_path}.{key}")
+                        for key, child in value.items()
+                    )
+                elif isinstance(value, list):
+                    pending.extend(
+                        (child, f"{json_path}[{index}]")
+                        for index, child in enumerate(value)
+                    )
+
+        for file_path, scope, json_path, flag, expected in flag_references:
+            values = produced_flags.get(scope, {}).get(flag, [])
+            if not any(value == expected for value in values):
+                expected_text = json.dumps(expected, ensure_ascii=False, sort_keys=True)
+                self._issue(
+                    file_path,
+                    json_path,
+                    f"story flag {flag!r} has no writer setting value {expected_text} "
+                    f"in {scope[0]}@{scope[1]}",
+                )
+
+        for file_path, scope, json_path, counter, threshold in counter_references:
+            try:
+                required_value = int(threshold)
+            except (TypeError, ValueError):
+                continue
+            if required_value <= 0 or counter in unbounded_counters.get(scope, set()):
+                continue
+            available_value = counter_capacity.get(scope, {}).get(counter, 0)
+            if required_value > available_value:
+                self._issue(
+                    file_path,
+                    json_path,
+                    f"counter {counter!r} threshold {required_value} exceeds the maximum "
+                    f"declared increment {available_value} in {scope[0]}@{scope[1]}",
+                )
+
     def _validate_behavior_fields(
         self, behavior: Any, json_path: str, file_path: Path, require_kind: bool
     ) -> None:
         if not isinstance(behavior, dict):
             self._issue(file_path, json_path, "expected object")
             return
+
+        for field in behavior:
+            if field not in SUPPORTED_GHOST_BEHAVIOR_FIELDS:
+                self._issue(
+                    file_path,
+                    f"{json_path}.{field}",
+                    f"unsupported behavior field {field!r}",
+                )
 
         if require_kind or "kind" in behavior:
             kind = behavior.get("kind", "brute")
@@ -569,6 +983,12 @@ class ContentRegistry:
         for field in ("counter_name", "damage_resets_counter", "light_status"):
             if field in behavior and (not isinstance(behavior[field], str) or not behavior[field].strip()):
                 self._issue(file_path, f"{json_path}.{field}", "expected non-empty string")
+        if "light_status" in behavior and behavior["light_status"] not in SUPPORTED_BEHAVIOR_LIGHT_STATUS_VALUES:
+            self._issue(
+                file_path,
+                f"{json_path}.light_status",
+                f"unsupported light status {behavior['light_status']!r}",
+            )
         if "supernatural" in behavior and not isinstance(behavior["supernatural"], bool):
             self._issue(file_path, f"{json_path}.supernatural", "expected boolean")
 
@@ -694,7 +1114,7 @@ class ContentRegistry:
         self, value: Any, field: str, json_path: str, file_path: Path, content_type: str
     ) -> None:
         if field == "conditions":
-            allowed = SUPPORTED_STORY_CONDITION_TYPES
+            allowed = SUPPORTED_EVENT_CONDITION_TYPES if content_type == "events" else SUPPORTED_STORY_CONDITION_TYPES
             label = "condition"
         elif field == "rewards":
             allowed = SUPPORTED_CAMPAIGN_REWARD_TYPES if content_type == "domains" else frozenset()
@@ -702,6 +1122,9 @@ class ContentRegistry:
         elif content_type == "items":
             allowed = SUPPORTED_ITEM_EFFECT_TYPES
             label = "item effect"
+        elif content_type == "events":
+            allowed = SUPPORTED_EVENT_EFFECT_TYPES
+            label = "daily event effect"
         elif content_type in {"characters", "stories"}:
             allowed = SUPPORTED_STORY_EFFECT_TYPES
             label = "story effect"
@@ -715,6 +1138,12 @@ class ContentRegistry:
             "rule_countered": ("rule_ref",),
             "story_flag_matches": ("flag", "value"),
             "difficulty_at_least": ("difficulty",),
+            "npc_relation_at_least": ("character_ref", "value"),
+            "campaign_memory_seen": ("memory_id",),
+            "campaign_memory_not_seen": ("memory_id",),
+            "campaign_relation_at_least": ("relation_id", "value"),
+            "campaign_resource_at_least": ("resource", "amount"),
+            "campaign_domain_completed": ("domain_id",),
             "counter_at_least": ("counter", "value"),
             "location_is": ("location_ref",),
             "damage": ("amount",),
@@ -734,6 +1163,10 @@ class ContentRegistry:
             "unlock_difficulty": ("difficulty",),
             "add_ghost_slot": ("amount",),
             "unlock_ability": ("ability_ref",),
+            "npc_relation_change": ("character_ref", "amount", "memory_id"),
+            "campaign_relation_change": ("relation_id", "amount", "memory_id"),
+            "campaign_resource_change": ("resource", "amount"),
+            "campaign_memory_add": ("memory_id",),
         }
         if not isinstance(value, list):
             self._issue(file_path, json_path, "expected array")
@@ -751,11 +1184,39 @@ class ContentRegistry:
             for required in required_fields.get(str(effect_type), ()):
                 if required not in item:
                     self._issue(file_path, f"{item_path}.{required}", "required field is missing")
+            if effect_type in {"campaign_memory_seen", "campaign_memory_not_seen"} and (
+                not isinstance(item.get("memory_id"), str)
+                or not item["memory_id"].strip()
+            ):
+                self._issue(
+                    file_path,
+                    f"{item_path}.memory_id",
+                    "required non-empty string",
+                )
+            if effect_type in {"set_story_flag", "story_flag_matches"} and (
+                not isinstance(item.get("flag"), str) or not item["flag"].strip()
+            ):
+                self._issue(file_path, f"{item_path}.flag", "required non-empty string")
             for numeric in ("amount", "quantity", "ratio"):
                 if numeric in item and (isinstance(item[numeric], bool) or not isinstance(item[numeric], (int, float))):
                     self._issue(file_path, f"{item_path}.{numeric}", "expected number")
+            if effect_type in {"npc_relation_change", "campaign_relation_change"}:
+                relation_field = "character_ref" if effect_type == "npc_relation_change" else "relation_id"
+                for required in (relation_field, "memory_id"):
+                    if not isinstance(item.get(required), str) or not item[required].strip():
+                        self._issue(file_path, f"{item_path}.{required}", "required non-empty string")
+                amount = item.get("amount")
+                if isinstance(amount, bool) or not isinstance(amount, (int, float)) or not -100 <= amount <= 100:
+                    self._issue(file_path, f"{item_path}.amount", "expected number from -100 to 100")
+            if effect_type == "campaign_resource_change":
+                amount = item.get("amount")
+                if isinstance(amount, bool) or not isinstance(amount, (int, float)) or abs(amount) > 100:
+                    self._issue(file_path, f"{item_path}.amount", "expected number with absolute value at most 100")
             if effect_type == "counter_at_least" and (isinstance(item.get("value"), bool) or not isinstance(item.get("value"), (int, float))):
                 self._issue(file_path, f"{item_path}.value", "expected number")
+            if effect_type == "campaign_relation_at_least":
+                if isinstance(item.get("value"), bool) or not isinstance(item.get("value"), (int, float)):
+                    self._issue(file_path, f"{item_path}.value", "expected number")
 
     def _check_reference(
         self, value: Any, json_path: str, file_path: Path, known_ids: set[str]
@@ -776,6 +1237,25 @@ class ContentRegistry:
         except OSError as error:
             self._issue(path, "$", str(error))
         return None
+
+    def _validate_finite_numbers(
+        self, value: Any, file_path: Path, json_path: str
+    ) -> None:
+        if isinstance(value, float):
+            if not math.isfinite(value):
+                self._issue(file_path, json_path, "number must be finite")
+            return
+        if isinstance(value, dict):
+            for key, child in value.items():
+                self._validate_finite_numbers(
+                    child, file_path, f"{json_path}.{key}"
+                )
+            return
+        if isinstance(value, list):
+            for index, child in enumerate(value):
+                self._validate_finite_numbers(
+                    child, file_path, f"{json_path}[{index}]"
+                )
 
     def _issue(self, path: Path, json_path: str, message: str) -> None:
         try:

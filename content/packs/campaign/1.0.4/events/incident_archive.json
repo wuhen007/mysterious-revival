@@ -1,0 +1,31 @@
+{
+  "id": "incident_archive",
+  "schema_version": 1,
+  "name": "失联案件的备份档案",
+  "description": "档案室找到一份未完成的失联案件副本，申请人没有留下姓名。",
+  "weight": 1,
+  "once_per_campaign": true,
+  "text": "你可以支付一枚魂晶扫描纸质档案，也可以暂不调阅并保存这次决定，之后可从总部简报记忆簿回看。",
+  "conditions": [],
+  "choices": [
+    {
+      "id": "scan_incident_archive",
+      "label": "支付 1 枚魂晶扫描档案",
+      "cost": 1,
+      "result_text": "扫描件里有一段被反复涂改的地点记录，已加入你的跨局记忆。",
+      "effects": [
+        {"type": "campaign_resource_change", "resource": "soul_shards", "amount": -1},
+        {"type": "campaign_memory_add", "memory_id": "incident_archive:scan_found_location"}
+      ]
+    },
+    {
+      "id": "save_incident_number",
+      "label": "只记录编号，不开封档案",
+      "cost": 1,
+      "result_text": "编号已写进档案索引。你没有动用经费，本次决定已保存在总部简报记忆簿。",
+      "effects": [
+        {"type": "campaign_memory_add", "memory_id": "incident_archive:number_saved"}
+      ]
+    }
+  ]
+}

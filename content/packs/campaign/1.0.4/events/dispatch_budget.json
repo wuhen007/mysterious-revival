@@ -1,0 +1,31 @@
+{
+  "id": "dispatch_budget",
+  "schema_version": 1,
+  "name": "临时出勤经费",
+  "description": "调度室发现一笔未结清的出勤经费，需要你决定如何处理。",
+  "weight": 1,
+  "once_per_campaign": true,
+  "text": "财务员建议将经费退回总部，也可以划给外勤队作为紧急备用。",
+  "conditions": [],
+  "choices": [
+    {
+      "id": "return_dispatch_funds",
+      "label": "退回经费，领取 1 枚魂晶结算",
+      "cost": 1,
+      "result_text": "账目核销后，你领到一枚魂晶作为经费结算。",
+      "effects": [
+        {"type": "campaign_resource_change", "resource": "soul_shards", "amount": 1},
+        {"type": "campaign_memory_add", "memory_id": "dispatch_budget:returned"}
+      ]
+    },
+    {
+      "id": "reserve_dispatch_funds",
+      "label": "将经费留给外勤队",
+      "cost": 1,
+      "result_text": "经费被列入外勤备用清单。本次选择和结算回执已保存在总部简报记忆簿，可随时回看。",
+      "effects": [
+        {"type": "campaign_memory_add", "memory_id": "dispatch_budget:reserved"}
+      ]
+    }
+  ]
+}

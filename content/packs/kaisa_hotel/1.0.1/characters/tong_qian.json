@@ -1,0 +1,81 @@
+{
+  "id": "tong_qian",
+  "schema_version": 1,
+  "name": "童倩",
+  "description": "代号鬼脸；哭笑达到界限即可杀人，第三层鬼域仍挡不住。",
+  "domain_ref": "kaisa_hotel",
+  "location_ref": "hotel_lobby",
+  "dialogue_nodes": [
+    {
+      "id": "tong_qian_first",
+      "text": "童倩戴着口罩，声音闷闷的：“别让我笑，也别让我哭。你自己也别出声。”",
+      "conditions": [],
+      "choices": [
+        {
+          "id": "tq_warn",
+          "label": "请她控制情绪",
+          "text": "她点头，把口罩又按紧了一些。",
+          "effects": [
+            {
+              "type": "set_story_flag",
+              "flag": "tong_qian_calm",
+              "value": true
+            },
+            {
+              "type": "npc_relation_change",
+              "character_ref": "tong_qian",
+              "amount": 10,
+              "memory_id": "tong_qian:relationship_tq_warn"
+            }
+          ]
+        },
+        {
+          "id": "tq_rule",
+          "label": "问鬼脸的破解方式",
+          "text": "“层数。一层挡不住就两层，两层不够就三层。总有挡得住的时候。”",
+          "effects": [
+            {
+              "type": "reveal_rule",
+              "rule_ref": "cry_laugh"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tong_qian_trusted_followup",
+      "text": "童倩确认自己的情绪稳定下来。她把酒店服务通道的位置告诉你。",
+      "conditions": [
+        {
+          "type": "npc_relation_at_least",
+          "character_ref": "tong_qian",
+          "value": 60
+        },
+        {
+          "type": "campaign_memory_seen",
+          "memory_id": "case_completed:kaisa_hotel"
+        }
+      ],
+      "choices": [
+        {
+          "id": "tong_qian_followup_record",
+          "label": "记下服务通道",
+          "text": "你们把服务通道标在撤离图上。童倩说，下次遇到异常时会先听你的判断。",
+          "effects": [
+            {
+              "type": "set_story_flag",
+              "flag": "tong_qian_followup_recorded",
+              "value": true
+            },
+            {
+              "type": "npc_relation_change",
+              "character_ref": "tong_qian",
+              "amount": 5,
+              "memory_id": "tong_qian:followup_recorded"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,38 @@
+{
+  "id": "strange_radio",
+  "schema_version": 1,
+  "name": "值班室的异常电台",
+  "description": "值班室电台反复播出一段没有来源的求救信号。",
+  "weight": 1,
+  "once_per_campaign": true,
+  "text": "技术员怀疑信号与某个已封锁地点有关。你可以留下来监听，也可以让值班员先封存录音，避免信号干扰出勤。",
+  "conditions": [],
+  "choices": [
+    {
+      "id": "listen_to_signal",
+      "label": "花行动完整监听信号",
+      "cost": 1,
+      "result_text": "信号在报出地点前突然中断。技术员将未确认的地点片段记入简报回执，可在总部简报记忆簿回看。",
+      "effects": [
+        {
+          "type": "campaign_memory_add",
+          "memory_id": "radio_signal:heard_location_fragment"
+        }
+      ]
+    },
+    {
+      "id": "seal_recording",
+      "label": "封存录音，立即返回准备",
+      "cost": 1,
+      "result_text": "录音被封存。本次处理结果已保存在总部简报记忆簿，当前没有确认信号来源。",
+      "effects": [
+        {
+          "type": "campaign_relation_change",
+          "relation_id": "hq_dispatcher",
+          "amount": -2,
+          "memory_id": "hq_dispatcher:sealed_radio_recording"
+        }
+      ]
+    }
+  ]
+}

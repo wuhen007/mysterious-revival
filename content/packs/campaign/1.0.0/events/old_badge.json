@@ -1,0 +1,31 @@
+{
+  "id": "old_badge",
+  "schema_version": 1,
+  "name": "没有编号的队员徽章",
+  "description": "保管室收到一枚没有编号的旧队员徽章，登记系统找不到对应档案。",
+  "weight": 1,
+  "once_per_campaign": true,
+  "text": "徽章背面刻着一串已停用的呼号。你可以请档案室查找旧记录，也可以先把徽章留在封存柜。",
+  "conditions": [],
+  "choices": [
+    {
+      "id": "trace_badge_owner",
+      "label": "支付 1 枚魂晶查找旧队员记录",
+      "cost": 1,
+      "result_text": "旧队员记录没有完整恢复，但名字和最后一次出勤地点已经存入案件簿。",
+      "effects": [
+        {"type": "campaign_resource_change", "resource": "soul_shards", "amount": -1},
+        {"type": "campaign_memory_add", "memory_id": "old_badge:owner_trace_started"}
+      ]
+    },
+    {
+      "id": "seal_badge",
+      "label": "封存徽章，保留原始状态",
+      "cost": 1,
+      "result_text": "徽章重新封存。档案室记录了呼号，等待未来出现能对上的资料。",
+      "effects": [
+        {"type": "campaign_memory_add", "memory_id": "old_badge:sealed"}
+      ]
+    }
+  ]
+}

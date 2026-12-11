@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import csv
 import math
+import platform
 import sys
 from pathlib import Path
 from collections import Counter
@@ -24,6 +25,7 @@ from ..engine.ghost_control import build_solo_run_state
 from ..engine.models import ContentEntry
 from ..engine.party import build_party_run_state
 from ..engine.randomness import new_rng_state
+from .build_info import plugin_version
 
 _OUTCOMES = ("victory", "defeat", "retreated", "timeout")
 _MAX_DECISIONS = 500
@@ -249,6 +251,9 @@ def main(argv: list[str] | None = None) -> int:
         if not domains:
             parser.error(f"unknown domain {args.domain!r}")
 
+    print(f"# plugin_version={plugin_version(plugin_root)}")
+    print(f"# python_version={platform.python_version()}")
+    print(f"# platform={platform.platform()}")
     print("# Battle encounter simulation (not a chapter-clear estimate)")
     print(f"# samples_per_row={args.samples}; base_seed={args.seed}")
     print("# Assumptions: full HP/SAN and mission kit per isolated encounter; first manifest starter ghost per player; attacks focus the enemy with lowest current HP; use highest-power ready attack skill; no observe, items, capture, story choices, or explicit counteraction policy; team size uses configured minimum.")

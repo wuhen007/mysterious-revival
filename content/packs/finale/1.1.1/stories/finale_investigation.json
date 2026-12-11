@@ -1,0 +1,62 @@
+{
+  "id": "investigation_finale",
+  "schema_version": 1,
+  "name": "终局·黄金雕像现场调查",
+  "description": "记录终局·黄金雕像入口处的一种调查路径。",
+  "domain_ref": "finale",
+  "trigger": {
+    "conditions": []
+  },
+  "nodes": [],
+  "investigation_scenes": [
+    {
+      "id": "investigation_finale_entry",
+      "location_ref": "final_statue",
+      "title": "黄金雕像的异常痕迹",
+      "text": "雕像内部传来心跳，节奏和你的一样。 现场留下了不止一种解释，你可以先比对痕迹，也可以尝试还原行动路线。",
+      "conditions": [],
+      "approaches": [
+        {
+          "id": "compare_evidence",
+          "label": "比对现场痕迹",
+          "cost": 1,
+          "conditions": [],
+          "result_text": "你把“雕像内部传来心跳，节奏和你的一样。”与现场细节逐一核对，标记出一处值得继续追查的异常。",
+          "once": true,
+          "effects": [
+            {
+              "type": "set_story_flag",
+              "flag": "investigation_finale_evidence_compared",
+              "value": true
+            },
+            {
+              "type": "increment_counter",
+              "counter": "investigation_finale_evidence",
+              "amount": 1
+            }
+          ]
+        },
+        {
+          "id": "trace_route",
+          "label": "还原现场行动路线",
+          "cost": 1,
+          "conditions": [],
+          "result_text": "你沿着【黄金雕像】的痕迹确认进入与离开的方向，把路线差异记进本局调查记录。",
+          "once": true,
+          "effects": [
+            {
+              "type": "set_story_flag",
+              "flag": "investigation_finale_route_traced",
+              "value": true
+            },
+            {
+              "type": "increment_counter",
+              "counter": "investigation_finale_evidence",
+              "amount": 1
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

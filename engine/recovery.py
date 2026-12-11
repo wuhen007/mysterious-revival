@@ -14,6 +14,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
+from .randomness import draw_float
 
 
 @dataclass(frozen=True)
@@ -158,8 +159,19 @@ def daily_recovery(ghost_count: int, deadlocked_count: int, config: RecoveryConf
     return max(0, count - max(0, int(deadlocked_count)))
 
 
-def apply_rest_recovery(state: dict[str, Any], profile_id: str) -> tuple[list[str], bool]:
+def apply_rest_recovery(
+    state: dict[str, Any],
+    profile_id: str,
+    end_run_on_collapse: bool = True,
+    config: RecoveryConfig = DEFAULT_CONFIG,
+) -> tuple[list[str], bool]:
     """Apply one day of revival pressure to one player's controlled ghosts.
+
+    Args:
+        state: Active solo or party run state.
+        profile_id: Player whose ghosts receive daily recovery.
+        end_run_on_collapse: Whether this player's collapse ends the shared run.
+        config: Recovery thresholds and daily recovery rules.
 
     Returns:
         The recovery messages and whether a ghost caused the player's collapse.
@@ -185,18 +197,21 @@ def apply_rest_recovery(state: dict[str, Any], profile_id: str) -> tuple[list[st
             recovery_messages.append(f"{unit.get('name', '驭鬼')}受到红纸压制，本日未增加复苏")
             continue
         recovery = min(
-            DEFAULT_CONFIG.collapse_threshold,
+            config.collapse_threshold,
             int(unit.get("recovery", 0)) + 1,
         )
         unit["recovery"] = recovery
-        recovery_messages.append(f"{unit.get('name', '驭鬼')}复苏 +1（{recovery}/100）")
-        if recovery >= DEFAULT_CONFIG.collapse_threshold:
+        recovery_messages.append(
+            f"{unit.get('name', '驭鬼')}复苏 +1（{recovery}/{config.collapse_threshold}）"
+        )
+        if recovery >= config.collapse_threshold:
             player["hp"] = 0
             player["alive"] = False
             player["recovery_collapsed"] = True
             for owned_unit in owned_units:
                 owned_unit["rebelled"] = True
-            state["phase"] = "dead"
+            if end_run_on_collapse:
+                state["phase"] = "dead"
             return recovery_messages, True
 
     return recovery_messages, False
@@ -259,12 +274,129 @@ def apply_deadlock(unit: dict[str, Any], recovery_target: int = 0) -> None:
     unit.setdefault("status", {})["deadlock"] = 1
 
 
-def mark_deadlock_failure(unit: dict[str, Any], config: RecoveryConfig = DEFAULT_CONFIG) -> None:
+def mark_deadlock_failure(
+    unit: dict[str, Any], config: RecoveryConfig = DEFAULT_CONFIG
+) -> None:
     unit["recovery"] = min(
         config.collapse_threshold,
         int(unit.get("recovery", 0)) + config.deadlock_fail_recovery,
     )
     unit["loyalty"] = max(0.0, float(unit.get("loyalty", 50)) - config.deadlock_fail_loyalty)
+
+
+def attempt_deadlock(
+    state: dict[str, Any],
+    profile_id: str,
+    target: str,
+    registry: Any,
+    config: RecoveryConfig = DEFAULT_CONFIG,
+) -> tuple[bool, str]:
+    player = state.get("players", {}).get(profile_id)
+    if not isinstance(player, dict):
+        return False, "你的个人战斗状态不在当前副本中。"
+    owned = [
+        unit
+        for unit in state.get("ghost_units", [])
+        if unit.get("side") == "friendly"
+        and unit.get("owner_profile_id") == profile_id
+        and not unit.get("rebelled")
+        and int(unit.get("hp", 0)) > 0
+    ]
+    needle = target.strip().casefold()
+    unit = next(
+        (
+            item
+            for item in owned
+            if needle
+            and (
+                needle in str(item.get("name", "")).casefold()
+                or needle == str(item.get("ghost_id", "")).casefold()
+            )
+        ),
+        None,
+    )
+    if unit is None:
+        return False, "格式：`/鬼域 死机 <已驾驭的鬼名>`；必须先拥有这只鬼。"
+
+    candidates = [item for item in owned if item is not unit]
+    candidates.extend(
+        item
+        for item in state.get("ghost_units", [])
+        if item.get("side") == "enemy" and int(item.get("hp", 0)) > 0
+    )
+
+    def behavior_kind(ghost: Mapping[str, Any]) -> str:
+        entry = registry.get(
+            "ghosts",
+            str(ghost.get("ghost_id", "")),
+            str(ghost.get("ghost_pack_id") or state.get("pack_id", "")),
+            str(ghost.get("ghost_pack_version") or state.get("pack_version", "")),
+        )
+        behavior = entry.data.get("behavior", {}) if entry else {}
+        return str(behavior.get("kind", "brute"))
+
+    unit_essence = essence_of(str(unit.get("ghost_id", "")), behavior_kind(unit))
+    scored = [
+        (
+            conflict_strength(
+                unit_essence,
+                essence_of(str(candidate.get("ghost_id", "")), behavior_kind(candidate)),
+            ),
+            candidate,
+        )
+        for candidate in candidates
+    ]
+    conflict, partner = max(scored, key=lambda pair: pair[0], default=(0.0, None))
+    reason = deadlock_blockers(unit, partner, conflict, config)
+    if reason:
+        return False, reason
+    san_cost = max(0, int(config.deadlock_san_cost))
+    if int(player.get("san", 0)) < san_cost:
+        return False, f"SAN 不足 {san_cost}，无法支撑一次死机尝试。"
+
+    player["san"] = int(player.get("san", 0)) - san_cost
+    chance = deadlock_chance(
+        int(unit.get("recovery", 0)), conflict, int(player.get("san", 0)), config
+    )
+    if draw_float(state["rng"]) < chance:
+        apply_deadlock(unit)
+        if partner.get("side") == "friendly":
+            apply_deadlock(partner)
+            partner_text = f"，{partner['name']} 同时死机"
+        else:
+            partner["hp"] = 0
+            partner["deadlocked"] = True
+            partner_text = f"，{partner['name']} 被死锁拖入沉寂"
+        state["deadlock_pairs"] = int(state.get("deadlock_pairs", 0)) + 1
+        if state.get("party"):
+            pairs_by_profile = state.setdefault("deadlock_pairs_by_profile", {})
+            pairs_by_profile[profile_id] = int(pairs_by_profile.get(profile_id, 0)) + 1
+        return (
+            True,
+            f"【死机成功】{unit['name']} 与 {partner['name']} 的规则互相咬死，双双停在原地{partner_text}。"
+            f"（成功率 {chance:.0%}）从此刻起，它不再产生复苏。",
+        )
+
+    mark_deadlock_failure(unit, config)
+    if int(unit.get("recovery", 0)) >= config.collapse_threshold:
+        player["hp"] = 0
+        player["alive"] = False
+        player["recovery_collapsed"] = True
+        for owned_unit in owned:
+            owned_unit["rebelled"] = True
+        if state.get("party"):
+            return (
+                True,
+                f"死机失败，{unit['name']} 彻底复苏并接管了你的身体。"
+                f"你的驭鬼全部叛变，其他队员仍可继续。",
+            )
+        state["phase"] = "dead"
+        return True, f"死机失败，{unit['name']} 彻底复苏并接管了你的身体。"
+    return (
+        True,
+        f"死机失败（成功率 {chance:.0%}）。{unit['name']} 的复苏升至 "
+        f"{int(unit.get('recovery', 0))}/{config.collapse_threshold}，忠诚度下降。",
+    )
 
 
 # ---------------------------------------------------------------- 寿命

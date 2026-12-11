@@ -1,0 +1,41 @@
+{
+  "id": "shelter_archive_followup",
+  "schema_version": 1,
+  "name": "封存信件的相同封条",
+  "description": "档案室再次遇到与你曾封存的信件相同的避难点封条。",
+  "weight": 1,
+  "once_per_campaign": true,
+  "text": "另一封求助信带着相同的封条送到总部。值班员按你上次的决定调出旧档，发现两封信都提到了同一班夜间转运车。",
+  "conditions": [
+    {
+      "type": "campaign_memory_seen",
+      "memory_id": "shelter_letter:archived"
+    }
+  ],
+  "choices": [
+    {
+      "id": "link_sealed_letters",
+      "label": "把两封信并入同一案件",
+      "cost": 1,
+      "result_text": "两封信被标记为同一条待查线索，后续案件可回看这段关联。",
+      "effects": [
+        {
+          "type": "campaign_memory_add",
+          "memory_id": "shelter_followup:letters_linked"
+        }
+      ]
+    },
+    {
+      "id": "keep_sealed_copies_separate",
+      "label": "分别封存，等待现场证据",
+      "cost": 1,
+      "result_text": "两份副本分别入柜，避免在证据不足时把它们合并。",
+      "effects": [
+        {
+          "type": "campaign_memory_add",
+          "memory_id": "shelter_followup:copies_separated"
+        }
+      ]
+    }
+  ]
+}
