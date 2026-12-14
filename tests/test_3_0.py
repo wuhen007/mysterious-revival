@@ -304,9 +304,12 @@ class CampaignSimulationProgressTests(unittest.TestCase):
         profile = {
             "profile_id": "profile-a",
             "payload": {
+                "game_date_override": "2026-12-03",
                 "daily_event_state": {
                     "date": "2026-12-03",
                     "event_id": "event_a",
+                    "pack_id": "campaign",
+                    "pack_version": "1.0.0",
                 }
             },
         }
@@ -317,6 +320,11 @@ class CampaignSimulationProgressTests(unittest.TestCase):
         trial.profile_ids = {"leader": "profile-a"}
         trial.identities = {"leader": identity}
         trial.repository = SimpleNamespace(get_profile=lambda _identity: profile)
+        trial.registry = SimpleNamespace(
+            get=lambda _content_type, event_id, *_args: SimpleNamespace(
+                data={"id": event_id, "choices": [{"id": "choice_a", "label": "choice_a"}]}
+            )
+        )
         trial.daily_event_previews = set()
         trial.player_journal = None
         trial.handler = SimpleNamespace(
@@ -350,9 +358,12 @@ class CampaignSimulationProgressTests(unittest.TestCase):
         profile = {
             "profile_id": "profile-a",
             "payload": {
+                "game_date_override": "2026-12-03",
                 "daily_event_state": {
                     "date": "2026-12-03",
                     "event_id": "event_a",
+                    "pack_id": "campaign",
+                    "pack_version": "1.0.0",
                 }
             },
         }
@@ -360,6 +371,11 @@ class CampaignSimulationProgressTests(unittest.TestCase):
         trial.profile_ids = {"leader": "profile-a"}
         trial.identities = {"leader": identity}
         trial.repository = SimpleNamespace(get_profile=lambda _identity: profile)
+        trial.registry = SimpleNamespace(
+            get=lambda _content_type, event_id, *_args: SimpleNamespace(
+                data={"id": event_id, "choices": [{"id": "choice_a", "label": "choice_a"}]}
+            )
+        )
         trial.daily_event_previews = set()
         trial.player_journal = []
         trial.handler = SimpleNamespace(
@@ -416,24 +432,35 @@ class CampaignSimulationProgressTests(unittest.TestCase):
         old_profile = {
             "profile_id": "profile-a",
             "payload": {
+                "game_date_override": "2026-12-02",
                 "daily_event_state": {
                     "date": "2026-12-02",
                     "event_id": "yesterday_event",
+                    "pack_id": "campaign",
+                    "pack_version": "1.0.0",
                 }
             },
         }
         current_profile = {
             "profile_id": "profile-a",
             "payload": {
+                "game_date_override": "2026-12-03",
                 "daily_event_state": {
                     "date": "2026-12-03",
                     "event_id": "today_event",
+                    "pack_id": "campaign",
+                    "pack_version": "1.0.0",
                 }
             },
         }
         profile_reads = iter((old_profile, current_profile))
         trial.repository = SimpleNamespace(
             get_profile=lambda _identity: next(profile_reads)
+        )
+        trial.registry = SimpleNamespace(
+            get=lambda _content_type, event_id, *_args: SimpleNamespace(
+                data={"id": event_id, "choices": [{"id": "today_choice", "label": "today_choice"}]}
+            )
         )
         trial.daily_event_previews = set()
         trial.player_journal = []
@@ -3255,6 +3282,90 @@ class BranchSelectionTests(unittest.TestCase):
                 "/鬼域 事件 keep_sealed_copies_separate",
                 "/鬼域 事件 link_sealed_letters",
             ],
+        )
+
+    def test_daily_event_branch_maps_full_spaced_label_to_choice_id(self) -> None:
+        from types import SimpleNamespace
+
+        trial = _ChapterTrial.__new__(_ChapterTrial)
+        identity = Identity("adapter", "aiocqhttp", "user-a", "")
+        profile = {
+            "profile_id": "profile-a",
+            "payload": {
+                "game_date_override": "2026-12-03",
+                "daily_event_state": {
+                    "date": "2026-12-03",
+                    "event_id": "dispatch_budget",
+                    "pack_id": "campaign",
+                    "pack_version": "1.0.0",
+                },
+            },
+        }
+        trial.mode = "solo"
+        trial.sequence = 0
+        trial.seed = "event-label-seed"
+        trial.action_namespace = "event-label"
+        trial.profile_ids = {"leader": "profile-a"}
+        trial.identities = {"leader": identity}
+        trial.repository = SimpleNamespace(get_profile=lambda _identity: profile)
+        trial.daily_event_previews = set()
+        trial.player_journal = []
+        trial.registry = SimpleNamespace(
+            get=lambda *_args: SimpleNamespace(
+                data={
+                    "id": "dispatch_budget",
+                    "choices": [
+                        {
+                            "id": "return_dispatch_funds",
+                            "label": "退回经费，领取 1 枚魂晶结算",
+                        }
+                    ],
+                }
+            )
+        )
+        trial.handler = SimpleNamespace(
+            daily_event=lambda _identity: SimpleNamespace(
+                text="总部简报",
+                buttons=(
+                    SimpleNamespace(
+                        data={"cmd": "/鬼域 事件 退回经费，领取 1 枚魂晶结算"}
+                    ),
+                ),
+            ),
+            dispatch=lambda _identity, command: SimpleNamespace(
+                text=f"已回看：{command}"
+            ),
+        )
+        trial.choice_variant = 0
+        trial.daily_event_variant = 0
+        trial.branch_choices = []
+        submitted = []
+
+        with patch.object(trial, "_player_state_summary", return_value={}):
+            with patch.object(
+                trial,
+                "_submit",
+                side_effect=lambda profile_id, action: (
+                    submitted.append((profile_id, action)) or (True, "已处理")
+                ),
+            ):
+                result = trial._handle_daily_event("profile-a")
+
+        self.assertEqual(result, "handled")
+        self.assertEqual(
+            submitted,
+            [
+                (
+                    "profile-a",
+                    {
+                        "type": "daily_event_choice",
+                        "choice_id": "return_dispatch_funds",
+                    },
+                )
+            ],
+        )
+        self.assertEqual(
+            trial.branch_choices[0]["choice_id"], "return_dispatch_funds"
         )
 
     def test_daily_event_option_variant_is_stable_and_card_sample_specific(self) -> None:
@@ -8362,11 +8473,43 @@ class CommandFlowTests(unittest.TestCase):
         self.party.ready(self.identity("member", "group"))
         self.party.start(self.identity("leader", "group"))
 
+        campaign_version = max(
+            (
+                version
+                for pack_id, version in self.registry.manifests
+                if pack_id == "campaign"
+            ),
+            key=self.registry._version_key,
+        )
+        for user_id, event_id in (
+            ("leader", "quiet_chapel"),
+            ("member", "medical_supply"),
+        ):
+            identity = self.identity(user_id, "group")
+            profile = self.repository.get_profile(identity)
+            payload = dict(profile["payload"])
+            payload["game_date_override"] = "2026-12-11"
+            payload["daily_event_state"] = {
+                "date": today(payload),
+                "event_id": event_id,
+                "pack_id": "campaign",
+                "pack_version": campaign_version,
+                "resolved": False,
+            }
+            with self.repository.transaction() as connection:
+                self.repository.save_profile_payload_in(
+                    connection, profile["profile_id"], payload
+                )
+
         leader_event = self.commands.daily_event(self.identity("leader", "group"))
         member_event = self.commands.daily_event(self.identity("member", "group"))
         self.assertTrue(leader_event.buttons)
         self.assertTrue(member_event.buttons)
-        leader_choice = leader_event.buttons[0].data["cmd"].split(maxsplit=2)[2]
+        leader_choice = next(
+            button.data["cmd"].split(maxsplit=2)[2]
+            for button in leader_event.buttons
+            if button.data["cmd"].startswith("/鬼域 事件 ")
+        )
         member_choices = [
             button.data["cmd"].split(maxsplit=2)[2]
             for button in member_event.buttons

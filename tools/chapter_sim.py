@@ -24,6 +24,7 @@ from typing import Any
 from ..content_registry import ContentRegistry
 from ..engine.daily import remaining as remaining_daily_actions
 from ..engine.daily import today as game_today
+from ..engine.events import ensure_daily_event, event_choice_view
 from ..engine.ghost_control import capture_probability
 from ..engine.models import Identity
 from ..engine.party import current_explorer, living_profile_ids
@@ -847,26 +848,41 @@ class _ChapterTrial:
                 int(getattr(self, "daily_event_variant", self.choice_variant)),
             ),
         )
-        command = event_button.data["cmd"].split()
+        command = event_button.data["cmd"].split(maxsplit=2)
         if len(command) < 3:
             return "blocked"
         event_state = profile.get("payload", {}).get("daily_event_state", {})
+        is_skip = command[1:3] == ["今日", "跳过"]
+        if is_skip:
+            choice_id = "skip"
+        else:
+            event_payload = dict(profile.get("payload", {}))
+            event_entry = ensure_daily_event(
+                event_payload, self.registry, profile_id
+            )
+            if not event_entry:
+                return "blocked"
+            _event_text, available_choices = event_choice_view(
+                event_payload, event_entry
+            )
+            matching_choices = [
+                choice
+                for choice in available_choices
+                if str(choice.get("label", "")) == command[2]
+            ]
+            if len(matching_choices) != 1:
+                return "blocked"
+            choice_id = str(matching_choices[0]["id"])
         branch_choice = {
             "type": "daily_event",
             "parent_id": str(event_state.get("event_id", "")),
-            "choice_id": (
-                "skip" if command[1:3] == ["今日", "跳过"] else command[2]
-            ),
+            "choice_id": choice_id,
         }
         accepted, message = self._submit(
             profile_id,
             {
-                "type": (
-                    "daily_event_skip"
-                    if command[1:3] == ["今日", "跳过"]
-                    else "daily_event_choice"
-                ),
-                "choice_id": command[2],
+                "type": "daily_event_skip" if is_skip else "daily_event_choice",
+                "choice_id": choice_id,
             },
         )
         if accepted:
